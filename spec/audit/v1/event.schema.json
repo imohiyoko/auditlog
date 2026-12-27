@@ -50,11 +50,11 @@
       "required": [
         "type"
       ],
-      "additionalProperties": false,
       "properties": {
         "type": {
           "description": "主体の種類。user・service_account・system・anonymous など",
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "id": {
           "description": "公開 ID。user と service_account では必須。個人情報を入れない",
