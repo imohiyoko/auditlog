@@ -43,8 +43,12 @@ var nonPublic = []netip.Prefix{
 // PublicAddr は、a がインターネットの公開のユニキャストアドレスかを返す。
 // IPv4 を埋め込んだ IPv6 の範囲（NAT64・6to4）は、中の IPv4 によらず公開とみなさない。
 func PublicAddr(a netip.Addr) bool {
+	// Unmap はゾーンを落とすので、その前に確かめる（::ffff:8.8.8.8%eth0 を通さない）
+	if a.Zone() != "" {
+		return false
+	}
 	a = a.Unmap()
-	if !a.IsValid() || !a.IsGlobalUnicast() || a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() || a.Zone() != "" {
+	if !a.IsValid() || !a.IsGlobalUnicast() || a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() {
 		return false
 	}
 	for _, p := range nonPublic {
@@ -70,7 +74,7 @@ func Control(_, address string, _ syscall.RawConn) error {
 
 // Options は Client と Transport の設定。0 の項目は既定の値。
 type Options struct {
-	// Timeout は要求 1 回の全体の期限。既定 30 秒。
+	// Timeout は Client の要求 1 回の全体の期限。既定 30 秒。Transport には効かない（使う側の Client の期限に任せる）。
 	Timeout time.Duration
 	// DialTimeout はつなぐまでの期限。既定 10 秒。
 	DialTimeout time.Duration
@@ -98,11 +102,10 @@ func Transport(o Options) *http.Transport {
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			return d.DialContext(ctx, network, addr)
 		},
-		ForceAttemptHTTP2:     true,
-		TLSHandshakeTimeout:   10 * time.Second,
-		ResponseHeaderTimeout: o.timeout(),
-		MaxIdleConns:          10,
-		IdleConnTimeout:       time.Minute,
+		ForceAttemptHTTP2:   true,
+		TLSHandshakeTimeout: 10 * time.Second,
+		MaxIdleConns:        10,
+		IdleConnTimeout:     time.Minute,
 	}
 }
 
