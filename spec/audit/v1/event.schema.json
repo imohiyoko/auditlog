@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "操作ログの1件（v1）",
+  "type": "object",
+  "required": [
+    "v",
+    "id",
+    "time",
+    "service",
+    "type",
+    "result",
+    "actor"
+  ],
+  "properties": {
+    "v": {
+      "description": "形の版",
+      "const": 1
+    },
+    "id": {
+      "description": "イベントの ID",
+      "type": "string",
+      "minLength": 1
+    },
+    "time": {
+      "description": "時刻（UTC の RFC 3339）",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "service": {
+      "description": "出したサービス",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.-]{0,63}$"
+    },
+    "type": {
+      "description": "出来事の種類",
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*$"
+    },
+    "result": {
+      "description": "操作の結果",
+      "enum": [
+        "success",
+        "failure"
+      ]
+    },
+    "actor": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "description": "主体の種類。user・service_account・system・anonymous など",
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "description": "公開 ID。user と service_account では必須。個人情報を入れない",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "if": {
+        "properties": {
+          "type": {
+            "enum": [
+              "user",
+              "service_account"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "type",
+          "id"
+        ]
+      }
+    },
+    "org_id": {
+      "description": "どの Org（テナント）の操作か",
+      "type": "string"
+    },
+    "sid": {
+      "description": "ログインの系列の ID",
+      "type": "string"
+    },
+    "act": {
+      "$ref": "#/$defs/act"
+    },
+    "impersonation": {
+      "description": "運営者が主体になりすました操作か",
+      "type": "boolean"
+    },
+    "impersonation_request": {
+      "description": "なりすましを許した依頼の ID",
+      "type": "string"
+    },
+    "trace_id": {
+      "description": "W3C Trace Context の trace-id",
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "resource": {
+      "description": "操作の対象",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      }
+    },
+    "reasons": {
+      "description": "失敗の理由のコード",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "details": {
+      "description": "補足。個人情報と秘密を入れない",
+      "type": "object"
+    }
+  },
+  "if": {
+    "properties": {
+      "impersonation": {
+        "const": true
+      }
+    },
+    "required": [
+      "impersonation"
+    ]
+  },
+  "then": {
+    "required": [
+      "act"
+    ]
+  },
+  "$defs": {
+    "act": {
+      "description": "主体の代わりに操作した行為者（RFC 8693 の act）",
+      "type": "object",
+      "required": [
+        "sub"
+      ],
+      "properties": {
+        "sub": {
+          "type": "string"
+        },
+        "client_id": {
+          "type": "string"
+        },
+        "act": {
+          "$ref": "#/$defs/act"
+        }
+      }
+    }
+  }
+}

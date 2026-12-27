@@ -1,3 +1,3 @@
-module github.com/imohiyoko/auditlog
+module github.com/imohiyoko/imohiyoko-go
 
 go 1.26.0

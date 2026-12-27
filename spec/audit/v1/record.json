@@ -1,0 +1,362 @@
+[
+  {
+    "name": "the subject and the trace come from the context",
+    "service": "sales",
+    "context_subject": {
+      "actor": {
+        "type": "user",
+        "id": "usr_1"
+      },
+      "org_id": "org_1",
+      "sid": "ses_1",
+      "act": {
+        "sub": "cli_web",
+        "act": {
+          "sub": "cli_app"
+        }
+      }
+    },
+    "context_trace_id": "0af7651916cd43dd8448eb211c80319c",
+    "event": {
+      "id": "evt_1",
+      "time": "2026-12-27T16:00:00+09:00",
+      "type": "deals.update",
+      "result": "failure",
+      "resource": {
+        "type": "deal",
+        "id": "dea_1"
+      },
+      "reasons": [
+        "scope_missing"
+      ],
+      "details": {
+        "stage": "won"
+      }
+    },
+    "want": {
+      "v": 1,
+      "id": "evt_1",
+      "time": "2026-12-27T07:00:00Z",
+      "service": "sales",
+      "type": "deals.update",
+      "result": "failure",
+      "actor": {
+        "type": "user",
+        "id": "usr_1"
+      },
+      "org_id": "org_1",
+      "sid": "ses_1",
+      "act": {
+        "sub": "cli_web",
+        "act": {
+          "sub": "cli_app"
+        }
+      },
+      "trace_id": "0af7651916cd43dd8448eb211c80319c",
+      "resource": {
+        "type": "deal",
+        "id": "dea_1"
+      },
+      "reasons": [
+        "scope_missing"
+      ],
+      "details": {
+        "stage": "won"
+      }
+    }
+  },
+  {
+    "name": "an event with an actor does not take the context's sid or org",
+    "service": "sales",
+    "context_subject": {
+      "actor": {
+        "type": "user",
+        "id": "usr_1"
+      },
+      "org_id": "org_1",
+      "sid": "ses_1",
+      "act": {
+        "sub": "cli_web",
+        "act": {
+          "sub": "cli_app"
+        }
+      }
+    },
+    "event": {
+      "id": "evt_1",
+      "time": "2026-12-27T16:00:00+09:00",
+      "type": "deals.update",
+      "result": "success",
+      "actor": {
+        "type": "system"
+      }
+    },
+    "want": {
+      "v": 1,
+      "id": "evt_1",
+      "time": "2026-12-27T07:00:00Z",
+      "service": "sales",
+      "type": "deals.update",
+      "result": "success",
+      "actor": {
+        "type": "system"
+      }
+    }
+  },
+  {
+    "name": "impersonation",
+    "service": "sales",
+    "event": {
+      "id": "evt_1",
+      "time": "2026-12-27T16:00:00+09:00",
+      "type": "deals.update",
+      "result": "success",
+      "actor": {
+        "type": "user",
+        "id": "usr_1"
+      },
+      "act": {
+        "sub": "usr_9"
+      },
+      "impersonation": true,
+      "impersonation_request": "imp_1"
+    },
+    "want": {
+      "v": 1,
+      "id": "evt_1",
+      "time": "2026-12-27T07:00:00Z",
+      "service": "sales",
+      "type": "deals.update",
+      "result": "success",
+      "actor": {
+        "type": "user",
+        "id": "usr_1"
+      },
+      "act": {
+        "sub": "usr_9"
+      },
+      "impersonation": true,
+      "impersonation_request": "imp_1"
+    }
+  },
+  {
+    "name": "an anonymous caller",
+    "service": "sales",
+    "event": {
+      "id": "evt_1",
+      "time": "2026-12-27T16:00:00+09:00",
+      "type": "deals.update",
+      "result": "success",
+      "actor": {
+        "type": "anonymous"
+      }
+    },
+    "want": {
+      "v": 1,
+      "id": "evt_1",
+      "time": "2026-12-27T07:00:00Z",
+      "service": "sales",
+      "type": "deals.update",
+      "result": "success",
+      "actor": {
+        "type": "anonymous"
+      }
+    }
+  },
+  {
+    "name": "an org without an actor",
+    "service": "sales",
+    "context_subject": {
+      "actor": {
+        "type": "user",
+        "id": "usr_1"
+      },
+      "org_id": "org_1",
+      "sid": "ses_1",
+      "act": {
+        "sub": "cli_web",
+        "act": {
+          "sub": "cli_app"
+        }
+      }
+    },
+    "event": {
+      "id": "evt_1",
+      "time": "2026-12-27T16:00:00+09:00",
+      "type": "deals.update",
+      "result": "success",
+      "org_id": "org_2"
+    },
+    "want": null
+  },
+  {
+    "name": "no actor",
+    "service": "sales",
+    "event": {
+      "id": "evt_1",
+      "time": "2026-12-27T16:00:00+09:00",
+      "type": "deals.update",
+      "result": "success"
+    },
+    "want": null
+  },
+  {
+    "name": "a user without an ID",
+    "service": "sales",
+    "event": {
+      "id": "evt_1",
+      "time": "2026-12-27T16:00:00+09:00",
+      "type": "deals.update",
+      "result": "success",
+      "actor": {
+        "type": "user"
+      }
+    },
+    "want": null
+  },
+  {
+    "name": "a service account without an ID",
+    "service": "sales",
+    "event": {
+      "id": "evt_1",
+      "time": "2026-12-27T16:00:00+09:00",
+      "type": "deals.update",
+      "result": "success",
+      "actor": {
+        "type": "service_account"
+      }
+    },
+    "want": null
+  },
+  {
+    "name": "impersonation without act",
+    "service": "sales",
+    "event": {
+      "id": "evt_1",
+      "time": "2026-12-27T16:00:00+09:00",
+      "type": "deals.update",
+      "result": "success",
+      "actor": {
+        "type": "user",
+        "id": "usr_1"
+      },
+      "impersonation": true
+    },
+    "want": null
+  },
+  {
+    "name": "no type",
+    "service": "sales",
+    "event": {
+      "id": "evt_1",
+      "time": "2026-12-27T16:00:00+09:00",
+      "type": "",
+      "result": "success",
+      "actor": {
+        "type": "user",
+        "id": "usr_1"
+      },
+      "org_id": "org_1",
+      "sid": "ses_1",
+      "act": {
+        "sub": "cli_web",
+        "act": {
+          "sub": "cli_app"
+        }
+      }
+    },
+    "want": null
+  },
+  {
+    "name": "upper case in the type",
+    "service": "sales",
+    "event": {
+      "id": "evt_1",
+      "time": "2026-12-27T16:00:00+09:00",
+      "type": "deals.Update",
+      "result": "success",
+      "actor": {
+        "type": "user",
+        "id": "usr_1"
+      },
+      "org_id": "org_1",
+      "sid": "ses_1",
+      "act": {
+        "sub": "cli_web",
+        "act": {
+          "sub": "cli_app"
+        }
+      }
+    },
+    "want": null
+  },
+  {
+    "name": "a newline in the type",
+    "service": "sales",
+    "event": {
+      "id": "evt_1",
+      "time": "2026-12-27T16:00:00+09:00",
+      "type": "deals.update\n",
+      "result": "success",
+      "actor": {
+        "type": "user",
+        "id": "usr_1"
+      },
+      "org_id": "org_1",
+      "sid": "ses_1",
+      "act": {
+        "sub": "cli_web",
+        "act": {
+          "sub": "cli_app"
+        }
+      }
+    },
+    "want": null
+  },
+  {
+    "name": "an unknown result",
+    "service": "sales",
+    "event": {
+      "id": "evt_1",
+      "time": "2026-12-27T16:00:00+09:00",
+      "type": "deals.update",
+      "result": "ok",
+      "actor": {
+        "type": "user",
+        "id": "usr_1"
+      },
+      "org_id": "org_1",
+      "sid": "ses_1",
+      "act": {
+        "sub": "cli_web",
+        "act": {
+          "sub": "cli_app"
+        }
+      }
+    },
+    "want": null
+  },
+  {
+    "name": "an invalid service name",
+    "service": "Sales",
+    "event": {
+      "id": "evt_1",
+      "time": "2026-12-27T16:00:00+09:00",
+      "type": "deals.update",
+      "result": "success",
+      "actor": {
+        "type": "user",
+        "id": "usr_1"
+      },
+      "org_id": "org_1",
+      "sid": "ses_1",
+      "act": {
+        "sub": "cli_web",
+        "act": {
+          "sub": "cli_app"
+        }
+      }
+    },
+    "want": null
+  }
+]
