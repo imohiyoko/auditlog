@@ -378,3 +378,22 @@ func TestRunFlushesOnStop(t *testing.T) {
 		t.Fatal("Run should flush when stopped")
 	}
 }
+
+func TestLoadOrCreateKey(t *testing.T) {
+	path := t.TempDir() + "/usage.key"
+	k1, err := LoadOrCreateKey(path)
+	if err != nil || len(k1) != 32 {
+		t.Fatalf("%v %d", err, len(k1))
+	}
+	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", fi.Mode())
+	}
+	k2, err := LoadOrCreateKey(path)
+	if err != nil || !bytes.Equal(k1, k2) {
+		t.Fatal("the key should be reused")
+	}
+	os.WriteFile(path, []byte("short"), 0o600)
+	if _, err := LoadOrCreateKey(path); err == nil {
+		t.Fatal("a broken key should be refused")
+	}
+}

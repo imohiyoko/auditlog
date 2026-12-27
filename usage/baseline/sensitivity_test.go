@@ -153,3 +153,33 @@ func TestTierText(t *testing.T) {
 		t.Fatal(Tier(9).String())
 	}
 }
+
+func TestDirStore(t *testing.T) {
+	ctx := context.Background()
+	s := DirStore{Dir: t.TempDir() + "/profiles"}
+	if b, err := s.Load(ctx, "a:user:usr_1"); b != nil || err != nil {
+		t.Fatalf("%v %v", b, err)
+	}
+	if err := s.Save(ctx, "a:user:usr_1", []byte{1, 2, 3}); err != nil {
+		t.Fatal(err)
+	}
+	s.Save(ctx, "a:user:usr_1", []byte{4})
+	if b, _ := s.Load(ctx, "a:user:usr_1"); !slices.Equal(b, []byte{4}) {
+		t.Fatalf("got %v", b)
+	}
+	if err := s.Delete(ctx, "a:user:usr_1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(ctx, "a:user:usr_1"); err != nil {
+		t.Fatal(err)
+	}
+	// 検知で使える
+	d, err := New(s, []byte("0123456789abcdef"), Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	office(t, d, alice, t0, 3)
+	if b, _ := s.Load(ctx, actorKey(alice)); len(b) == 0 {
+		t.Fatal("the profile should be saved")
+	}
+}
