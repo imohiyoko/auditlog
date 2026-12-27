@@ -1,0 +1,47 @@
+[
+  {
+    "name": "valid",
+    "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+    "want": "0af7651916cd43dd8448eb211c80319c"
+  },
+  {
+    "name": "a later version with an extra field",
+    "traceparent": "01-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01-extra",
+    "want": "0af7651916cd43dd8448eb211c80319c"
+  },
+  {
+    "name": "version 00 with an extra field",
+    "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01-extra",
+    "want": null
+  },
+  {
+    "name": "version ff",
+    "traceparent": "ff-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+    "want": null
+  },
+  {
+    "name": "zero parent-id",
+    "traceparent": "00-0af7651916cd43dd8448eb211c80319c-0000000000000000-01",
+    "want": null
+  },
+  {
+    "name": "zero trace-id",
+    "traceparent": "00-00000000000000000000000000000000-b7ad6b7169203331-01",
+    "want": null
+  },
+  {
+    "name": "upper case",
+    "traceparent": "00-0AF7651916CD43DD8448EB211C80319C-b7ad6b7169203331-01",
+    "want": null
+  },
+  {
+    "name": "empty",
+    "traceparent": "",
+    "want": null
+  },
+  {
+    "name": "not a traceparent",
+    "traceparent": "x\n",
+    "want": null
+  }
+]

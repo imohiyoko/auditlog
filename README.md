@@ -1,9 +1,22 @@
-# auditlog
+# imohiyoko-go
 
-サービスの操作ログの、共通の形と出力（Go）。認証から操作、ログアウトまでを、SIEM で 1 本にたどれるようにする。
+サービスで共通に使う機能の Go ライブラリ。依存は標準ライブラリだけ。
 
-- 依存は標準ライブラリだけ
-- 項目の名前と意味は [iam](https://github.com/imohiyoko/iam) の監査ログに合わせてある。`sid` で検索すれば、iam のログインとログアウト、各サービスの操作が並ぶ
+```sh
+go get github.com/imohiyoko/imohiyoko-go
+```
+
+| パッケージ | 中身 |
+|---|---|
+| [`audit`](audit) | 操作ログの共通の形と出力。認証から操作、ログアウトまでを、SIEM で 1 本にたどれるようにする |
+| [`trace`](trace) | 1 つの要求がサービスをまたいでも変わらない ID（W3C Trace Context） |
+
+- 言語によらない決まりは [`spec`](spec) に、JSON Schema とテスト例で置く。別の言語で作るときは `imohiyoko-<言語名>` とし、同じテスト例を通す
+- 新しい機能は、2 つ以上のサービスで同じものが要るときに、パッケージを分けて足す。パッケージどうしの依存は少なく保つ
+
+## audit
+
+項目の名前と意味は [iam](https://github.com/imohiyoko/iam) の監査ログに合わせてある。`sid` で検索すれば、iam のログインとログアウト、各サービスの操作が並ぶ。
 
 ```
 iam       session.created     sid=ses_A  actor=usr_1  org=org_X
@@ -12,24 +25,24 @@ billing   quotes.create       sid=ses_A  actor=usr_1  org=org_X  trace=T1  act=s
 iam       session.ended       sid=ses_A
 ```
 
-## 使い方
+### 使い方
 
 ```go
-rec, err := auditlog.New("sales", auditlog.NewWriter(os.Stdout))
+rec, err := audit.New("sales", audit.NewWriter(os.Stdout))
 
 // 要求を認証したところで 1 度だけ
-ctx = auditlog.WithSubject(ctx, auditlog.Subject{
-    Actor: auditlog.Actor{Type: auditlog.ActorUser, ID: "usr_…"},
+ctx = audit.WithSubject(ctx, audit.Subject{
+    Actor: audit.Actor{Type: audit.ActorUser, ID: "usr_…"},
     OrgID: "org_…",
     SID:   "ses_…", // iam のイントロスペクションの sid
 })
 
 // 操作のところでは、だれの操作かを書かなくてよい
-err = rec.Record(ctx, auditlog.Event{Type: "deals.update", Result: auditlog.Success,
-    Resource: &auditlog.Resource{Type: "deal", ID: "dea_…"}})
+err = rec.Record(ctx, audit.Event{Type: "deals.update", Result: audit.Success,
+    Resource: &audit.Resource{Type: "deal", ID: "dea_…"}})
 ```
 
-## 項目
+### 項目
 
 | 項目 | 中身 |
 |---|---|
@@ -44,7 +57,7 @@ err = rec.Record(ctx, auditlog.Event{Type: "deals.update", Result: auditlog.Succ
 | `trace_id` | 1 つの要求がサービスをまたいでも変わらない ID（W3C Trace Context） |
 | `resource`・`reasons`・`details` | 対象、失敗の理由のコード、補足 |
 
-## 決めごと
+### 決めごと
 
 - 個人情報と秘密を入れない。人は公開 ID で書く。`details` の秘密らしい項目（`password`・`token` など）と値（Bearer、JWT、秘密鍵など）は伏せるが、最後の網であって頼らない
 - 主体を書いたイベントに、`ctx` の主体を混ぜない。別の人の `sid` や Org が付かないようにするため

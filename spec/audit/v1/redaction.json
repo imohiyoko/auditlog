@@ -1,0 +1,79 @@
+[
+  {
+    "name": "names of secrets",
+    "details": {
+      "access_token": "x",
+      "X-Api-Key": "x",
+      "clientSecret": "x",
+      "Set-Cookie": [
+        "x"
+      ],
+      "nested": [
+        {
+          "passwd": "x",
+          "note": "kept"
+        }
+      ]
+    },
+    "want": {
+      "access_token": "[redacted]",
+      "X-Api-Key": "[redacted]",
+      "clientSecret": "[redacted]",
+      "Set-Cookie": "[redacted]",
+      "nested": [
+        {
+          "passwd": "[redacted]",
+          "note": "kept"
+        }
+      ]
+    }
+  },
+  {
+    "name": "names ending with _id and _type are kept",
+    "details": {
+      "credential_id": "crd_1",
+      "token_id": "t1",
+      "token_type": "access"
+    },
+    "want": {
+      "credential_id": "crd_1",
+      "token_id": "t1",
+      "token_type": "access"
+    }
+  },
+  {
+    "name": "values that look like secrets",
+    "details": {
+      "a": "Authorization: Bearer abcdef-123456",
+      "b": "eyJhbGciOi.payload.sig",
+      "c": "used sat_01JB0000000000000000000000.abcdefgh here",
+      "d": "iampat_x12_abcdefgh",
+      "e": "-----BEGIN PRIVATE KEY-----\nabc"
+    },
+    "want": {
+      "a": "[redacted]",
+      "b": "[redacted]",
+      "c": "[redacted]",
+      "d": "[redacted]",
+      "e": "[redacted]"
+    }
+  },
+  {
+    "name": "a public ID is kept",
+    "details": {
+      "ref": "sat_01JB0000000000000000000001"
+    },
+    "want": {
+      "ref": "sat_01JB0000000000000000000001"
+    }
+  },
+  {
+    "name": "large integers keep their digits",
+    "details": {
+      "n": 9007199254740993
+    },
+    "want": {
+      "n": 9007199254740993
+    }
+  }
+]

@@ -1,16 +1,16 @@
-// Package auditlog は、サービスの操作ログの共通の形と出力を置く。
+// Package audit は、サービスの操作ログの共通の形と出力を置く。
 //
 // 目的は、認証から操作、ログアウトまでを SIEM で 1 本にたどれるようにすること。項目の名前と意味は iam
 // （https://github.com/imohiyoko/iam）の監査ログに合わせてあり、同じ sid で検索すれば両方が並ぶ。
 //
 // 使い方：
 //
-//	rec, err := auditlog.New("sales", auditlog.NewWriter(os.Stdout))
-//	ctx = auditlog.WithSubject(ctx, auditlog.Subject{Actor: auditlog.Actor{Type: "user", ID: "usr_…"}, OrgID: "org_…", SID: "ses_…"})
-//	err = rec.Record(ctx, auditlog.Event{Type: "deals.update", Result: auditlog.Success})
+//	rec, err := audit.New("sales", audit.NewWriter(os.Stdout))
+//	ctx = audit.WithSubject(ctx, audit.Subject{Actor: audit.Actor{Type: "user", ID: "usr_…"}, OrgID: "org_…", SID: "ses_…"})
+//	err = rec.Record(ctx, audit.Event{Type: "deals.update", Result: audit.Success})
 //
-// 依存は標準ライブラリだけ。
-package auditlog
+// 形と規則は言語によらない仕様（spec/audit）で決め、ここはその Go の実装。
+package audit
 
 import (
 	"context"
@@ -19,6 +19,8 @@ import (
 	"fmt"
 	"regexp"
 	"time"
+
+	"github.com/imohiyoko/imohiyoko-go/trace"
 )
 
 // SchemaVersion はイベントの形の版。項目を足すだけなら上げず、名前や意味を変えるときに上げる。
@@ -103,15 +105,15 @@ var (
 func (e Event) validate() error {
 	switch {
 	case !typeRE.MatchString(e.Type) || len(e.Type) > 200:
-		return fmt.Errorf("auditlog: type %q: use lowercase words joined with dots", e.Type)
+		return fmt.Errorf("audit: type %q: use lowercase words joined with dots", e.Type)
 	case e.Result != Success && e.Result != Failure:
-		return fmt.Errorf("auditlog: %s: result must be success or failure, got %q", e.Type, e.Result)
+		return fmt.Errorf("audit: %s: result must be success or failure, got %q", e.Type, e.Result)
 	case e.Actor.Type == "":
-		return fmt.Errorf("auditlog: %s: no actor: set Event.Actor or use WithSubject", e.Type)
+		return fmt.Errorf("audit: %s: no actor: set Event.Actor or use WithSubject", e.Type)
 	case e.Actor.ID == "" && (e.Actor.Type == ActorUser || e.Actor.Type == ActorServiceAccount):
-		return fmt.Errorf("auditlog: %s: actor %s has no ID", e.Type, e.Actor.Type)
+		return fmt.Errorf("audit: %s: actor %s has no ID", e.Type, e.Actor.Type)
 	case e.Impersonation && e.Act == nil:
-		return fmt.Errorf("auditlog: %s: impersonation without act", e.Type)
+		return fmt.Errorf("audit: %s: impersonation without act", e.Type)
 	}
 	return nil
 }
@@ -131,10 +133,10 @@ type Recorder struct {
 // New は Recorder を作る。service はサービスの名前（例：sales）で、全サービスで重ならないものにする。
 func New(service string, sink Sink) (*Recorder, error) {
 	if !serviceRE.MatchString(service) {
-		return nil, fmt.Errorf("auditlog: service %q: use 1-64 lowercase letters, digits and ._-, starting with a letter", service)
+		return nil, fmt.Errorf("audit: service %q: use 1-64 lowercase letters, digits and ._-, starting with a letter", service)
 	}
 	if sink == nil {
-		return nil, errors.New("auditlog: a sink is required")
+		return nil, errors.New("audit: a sink is required")
 	}
 	return &Recorder{service: service, sink: sink, now: time.Now}, nil
 }
@@ -145,7 +147,7 @@ func New(service string, sink Sink) (*Recorder, error) {
 func (r *Recorder) Record(ctx context.Context, e Event) error {
 	if e.Actor == (Actor{}) {
 		if e.Subject != (Subject{}) {
-			return fmt.Errorf("auditlog: %s: the subject has no actor", e.Type)
+			return fmt.Errorf("audit: %s: the subject has no actor", e.Type)
 		}
 		e.Subject, _ = SubjectFrom(ctx)
 	}
@@ -158,7 +160,7 @@ func (r *Recorder) Record(ctx context.Context, e Event) error {
 	}
 	e.Time = e.Time.UTC()
 	if e.TraceID == "" {
-		e.TraceID = TraceID(ctx)
+		e.TraceID = trace.ID(ctx)
 	}
 	if err := e.validate(); err != nil {
 		return err

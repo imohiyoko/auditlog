@@ -1,4 +1,4 @@
-package auditlog
+package audit
 
 import (
 	"bytes"
@@ -19,7 +19,7 @@ func Marshal(e Event) ([]byte, error) {
 	if len(e.Details) > 0 {
 		d, err := cleanDetails(e.Details)
 		if err != nil {
-			return nil, fmt.Errorf("auditlog: %s: details: %w", e.Type, err)
+			return nil, fmt.Errorf("audit: %s: details: %w", e.Type, err)
 		}
 		e.Details = d
 	}

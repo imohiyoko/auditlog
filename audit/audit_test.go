@@ -1,4 +1,4 @@
-package auditlog
+package audit
 
 import (
 	"bytes"
@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/imohiyoko/imohiyoko-go/trace"
 )
 
 var alice = Subject{Actor: Actor{Type: ActorUser, ID: "usr_1"}, OrgID: "org_1", SID: "ses_1", Act: &Act{Sub: "cli_web", Act: &Act{Sub: "cli_app"}}}
@@ -26,7 +28,7 @@ func recorder(t *testing.T, s Sink) *Recorder {
 // 項目の名前は契約。iam の監査ログと同じ名前（v・id・time・type・result・actor・org_id・sid・details）を変えない。
 func TestJSONContract(t *testing.T) {
 	var buf bytes.Buffer
-	ctx := WithTraceID(WithSubject(context.Background(), alice), "0af7651916cd43dd8448eb211c80319c")
+	ctx := trace.WithID(WithSubject(context.Background(), alice), "0af7651916cd43dd8448eb211c80319c")
 	err := recorder(t, NewWriter(&buf)).Record(ctx, Event{ID: "evt_1", Type: "sales.deals.update", Result: Failure,
 		Resource: &Resource{Type: "deal", ID: "dea_1"}, Reasons: []string{"scope_missing"}, Details: map[string]any{"stage": "won"}})
 	if err != nil {
@@ -163,30 +165,5 @@ func TestWriter(t *testing.T) {
 	}
 	if err := recorder(t, NewWriter(failing{})).Record(context.Background(), Event{Type: "a.b", Result: Success, Subject: alice}); err == nil {
 		t.Fatal("a failed write: want an error")
-	}
-}
-
-func TestTrace(t *testing.T) {
-	const id = "0af7651916cd43dd8448eb211c80319c"
-	for v, want := range map[string]string{
-		"00-" + id + "-b7ad6b7169203331-01":                       id,
-		"01-" + id + "-b7ad6b7169203331-01-extra":                 id, // 先の版は、知っている部分だけ読む
-		"00-" + id + "-b7ad6b7169203331-01-extra":                 "",
-		"ff-" + id + "-b7ad6b7169203331-01":                       "",
-		"00-" + id + "-0000000000000000-01":                       "",
-		"00-00000000000000000000000000000000-b7ad6b7169203331-01": "",
-		"00-" + strings.ToUpper(id) + "-b7ad6b7169203331-01":      "",
-		"": "", "x\n": "",
-	} {
-		if got, ok := ParseTraceparent(v); got != want || ok != (want != "") {
-			t.Errorf("%q: %q %v", v, got, ok)
-		}
-	}
-	ctx := WithTraceID(context.Background(), NewTraceID())
-	if got, ok := ParseTraceparent(Traceparent(ctx)); !ok || got != TraceID(ctx) {
-		t.Fatalf("round trip: %q", got)
-	}
-	if Traceparent(context.Background()) != "" || TraceID(WithTraceID(context.Background(), "bad")) != "" {
-		t.Fatal("no trace: want empty")
 	}
 }
