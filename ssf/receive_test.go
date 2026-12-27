@@ -237,3 +237,71 @@ func TestSubjectAdderToken(t *testing.T) {
 		t.Fatalf("after 401: %v, tokens %d", err, tokens.Load())
 	}
 }
+
+// TestSubjectAdderTokenPost は、client_secret_basic を断る IAM には client_secret_post でやり直し、token_type の無い応答も
+// Bearer とみなすことを確かめる（mdm が使っていた golang.org/x/oauth2 の clientcredentials と同じ振る舞い）。
+func TestSubjectAdderTokenPost(t *testing.T) {
+	var basic, post atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/oauth2/token":
+			_ = r.ParseForm()
+			if _, _, ok := r.BasicAuth(); ok {
+				basic.Add(1)
+				w.WriteHeader(http.StatusUnauthorized)
+				fmt.Fprint(w, `{"error":"invalid_client"}`)
+				return
+			}
+			if r.PostForm.Get("client_id") != "svc:1" || r.PostForm.Get("client_secret") != "s&cret" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			post.Add(1)
+			fmt.Fprint(w, `{"access_token":"tok","expires_in":1}`)
+		case "/ssf/subjects:add":
+			if r.Header.Get("Authorization") != "Bearer tok" {
+				w.WriteHeader(http.StatusUnauthorized)
+			}
+		}
+	}))
+	defer srv.Close()
+	a := ssf.NewSubjectAdder(srv.URL, "st_1", "svc:1", "s&cret")
+	ctx := context.Background()
+	if err := a.Add(ctx, "usr_1"); err != nil {
+		t.Fatal(err)
+	}
+	// expires_in が 1 秒なのでトークンは使い回さない。2 回目は post だけで取る。
+	if err := a.Add(ctx, "usr_2"); err != nil {
+		t.Fatal(err)
+	}
+	if basic.Load() != 1 || post.Load() != 2 {
+		t.Fatalf("basic %d post %d", basic.Load(), post.Load())
+	}
+}
+
+// TestSubjectAdderTokenPostFailure は、post でのやり直しが失敗したらその結果を返し、方式を覚えないこと、
+// 渡された Client が転送を追う設定でもトークンの要求は転送しないことを確かめる。
+func TestSubjectAdderTokenPostFailure(t *testing.T) {
+	var basic, elsewhere atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { elsewhere.Add(1) }))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, _, ok := r.BasicAuth(); ok {
+			basic.Add(1)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		http.Redirect(w, r, other.URL+"/steal", http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	a := &ssf.SubjectAdder{Issuer: srv.URL, StreamID: "st_1", Client: &http.Client{}, ClientID: "svc:1", ClientSecret: "s"}
+	for i := 0; i < 2; i++ {
+		err := a.Add(context.Background(), "usr_1")
+		if err == nil || !strings.Contains(err.Error(), "307") {
+			t.Fatalf("want the post retry's 307, got %v", err)
+		}
+	}
+	if basic.Load() != 2 || elsewhere.Load() != 0 {
+		t.Fatalf("basic %d elsewhere %d", basic.Load(), elsewhere.Load())
+	}
+}
