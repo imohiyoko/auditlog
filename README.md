@@ -17,6 +17,7 @@ go get github.com/imohiyoko/imohiyoko-go
 | [`extapi`](extapi) | 外部の SaaS などの API を呼ぶ口。認証（OAuth 2.0・API キー）、トークンの保存と取り直し、宛先の限定、やり直し。手元から呼ぶコマンドは [`cmd/extapi`](cmd/extapi) |
 | [`usage`](usage) | API の呼び出しを「だれが・どの連携先で・どの操作を・どの種類のアプリで・どのネットワークから・何回」と 1 時間ごとにまとめる。振る舞いの変化の検知と SIEM での調べものに使う |
 | [`usage/baseline`](usage/baseline) | `usage` のまとめを主体ごとの「いつもの値」（1 人 1 行、約 3 KB）と比べ、使い方の変化を見つける。結果は OCSF と CAEP の risk-level-change で出す |
+| [`ssf`](ssf) | OpenID Shared Signals Framework の部品。SET の署名、push での送り（送り直し付き）と受け、CAEP の risk-level-change、IAM のストリームへの対象の追加。`usage/baseline` の変化を IAM に知らせ、本人の答えを検知に戻すのに使う |
 
 - 言語によらない決まりは [`spec`](spec) に、JSON Schema とテスト例で置く。別の言語で作るときは `imohiyoko-<言語名>` とし、同じテスト例を通す
 - 新しい機能は、2 つ以上のサービスで同じものが要るときに、パッケージを分けて足す。パッケージどうしの依存は少なく保つ
