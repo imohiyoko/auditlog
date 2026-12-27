@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -376,5 +377,51 @@ func TestRunFlushesOnStop(t *testing.T) {
 	<-done
 	if len(m.Rollups()) != 1 {
 		t.Fatal("Run should flush when stopped")
+	}
+}
+
+func TestLoadOrCreateKey(t *testing.T) {
+	path := t.TempDir() + "/usage.key"
+	k1, err := LoadOrCreateKey(path)
+	if err != nil || len(k1) != 32 {
+		t.Fatalf("%v %d", err, len(k1))
+	}
+	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", fi.Mode())
+	}
+	k2, err := LoadOrCreateKey(path)
+	if err != nil || !bytes.Equal(k1, k2) {
+		t.Fatal("the key should be reused")
+	}
+	os.WriteFile(path, []byte("short"), 0o600)
+	if _, err := LoadOrCreateKey(path); err == nil {
+		t.Fatal("a broken key should be refused")
+	}
+	dangling := filepath.Join(t.TempDir(), "dangling")
+	os.Symlink(filepath.Join(t.TempDir(), "missing"), dangling)
+	if _, err := LoadOrCreateKey(dangling); err == nil {
+		t.Fatal("a dangling link should be an error, not a loop")
+	}
+	// 同時に作っても、全員が同じ鍵を受け取る
+	path = filepath.Join(t.TempDir(), "race")
+	keys := make([][]byte, 8)
+	var wg sync.WaitGroup
+	for i := range keys {
+		wg.Go(func() {
+			k, err := LoadOrCreateKey(path)
+			if err != nil {
+				t.Error(err)
+			}
+			keys[i] = k
+		})
+	}
+	wg.Wait()
+	for _, k := range keys[1:] {
+		if !bytes.Equal(k, keys[0]) {
+			t.Fatal("concurrent callers got different keys")
+		}
+	}
+	if ents, _ := os.ReadDir(filepath.Dir(path)); len(ents) != 1 {
+		t.Fatalf("temporary files left: %d", len(ents))
 	}
 }
