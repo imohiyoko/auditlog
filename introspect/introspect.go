@@ -158,7 +158,9 @@ func (c *Client) Check(ctx context.Context, token string, p Proof) (Token, error
 		if reason == nil {
 			reason = c.validate(tok, now)
 		}
-		c.remember(key, tok, reason, now)
+		if reason == nil || errors.Is(reason, ErrInactive) {
+			c.remember(key, tok, reason, now) // 読めない応答は覚えない（認可サーバーの不調で、使えるトークンを断り続けない）
+		}
 		if reason != nil {
 			return Token{}, reason
 		}
@@ -191,6 +193,9 @@ func (c *Client) remember(key [32]byte, tok Token, reason error, now time.Time) 
 	}
 	exp := now.Add(c.CacheTTL)
 	if reason != nil {
+		if !tok.notBefore.IsZero() && tok.notBefore.After(now) && tok.notBefore.Before(exp) {
+			exp = tok.notBefore // 使える時刻になったら聞き直す
+		}
 		tok = Token{}
 	} else if !tok.Expiry.IsZero() && tok.Expiry.Before(exp) {
 		exp = tok.Expiry
