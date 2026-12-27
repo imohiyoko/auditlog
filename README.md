@@ -10,6 +10,7 @@ go get github.com/imohiyoko/imohiyoko-go
 |---|---|
 | [`audit`](audit) | 操作ログの共通の形と出力。認証から操作、ログアウトまでを、SIEM で 1 本にたどれるようにする |
 | [`trace`](trace) | 1 つの要求がサービスをまたいでも変わらない ID（W3C Trace Context） |
+| [`netguard`](netguard) | 利用者が渡した URL へサーバーからつなぐときに、サーバーの内側へ届かないようにする（SSRF の対策） |
 
 - 言語によらない決まりは [`spec`](spec) に、JSON Schema とテスト例で置く。別の言語で作るときは `imohiyoko-<言語名>` とし、同じテスト例を通す
 - 新しい機能は、2 つ以上のサービスで同じものが要るときに、パッケージを分けて足す。パッケージどうしの依存は少なく保つ
@@ -65,3 +66,17 @@ err = rec.Record(ctx, audit.Event{Type: "deals.update", Result: audit.Success,
 - 種類・結果・主体の無いイベントは出さずにエラーにする
 - 転送・保管・改ざん検知は持たない。標準出力に 1 行ずつの JSON で出し、収集の仕組みに任せる。別の出力先は `Sink` を実装する（JSON にするときは `Marshal` を使う）
 - 項目を足すときは `v` を上げない。名前や意味を変えるときに上げる
+
+## netguard
+
+Webhook の送り先や IdP のメタデータなど、利用者が渡した URL へつなぐときに使う。名前を引いたあとの、実際につなぐアドレスで確かめるので、DNS rebinding も防ぐ。転送は追わず、プロキシは使わない。
+
+```go
+c := netguard.Client(netguard.Options{})
+resp, err := c.Do(req)
+if errors.Is(err, netguard.ErrNotPublic) {
+    // ループバック・社内のアドレス・クラウドのメタデータなど
+}
+```
+
+自分で `net.Dialer` を組むときは `Control: netguard.Control` を渡す。公開とみなすアドレスのテスト例は [`spec/netguard/addresses.json`](spec/netguard/addresses.json)。
