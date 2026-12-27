@@ -1,0 +1,177 @@
+[
+  {
+    "name": "public IPv4",
+    "addr": "93.184.216.34",
+    "public": true
+  },
+  {
+    "name": "public IPv6",
+    "addr": "2606:2800:220:1:248:1893:25c8:1946",
+    "public": true
+  },
+  {
+    "name": "IPv4-mapped public IPv6",
+    "addr": "::ffff:93.184.216.34",
+    "public": true
+  },
+  {
+    "name": "loopback IPv4",
+    "addr": "127.0.0.1",
+    "public": false
+  },
+  {
+    "name": "loopback IPv6",
+    "addr": "::1",
+    "public": false
+  },
+  {
+    "name": "unspecified IPv4",
+    "addr": "0.0.0.0",
+    "public": false
+  },
+  {
+    "name": "unspecified IPv6",
+    "addr": "::",
+    "public": false
+  },
+  {
+    "name": "this network",
+    "addr": "0.1.2.3",
+    "public": false
+  },
+  {
+    "name": "private 10/8",
+    "addr": "10.0.0.1",
+    "public": false
+  },
+  {
+    "name": "private 172.16/12",
+    "addr": "172.16.0.1",
+    "public": false
+  },
+  {
+    "name": "private 192.168/16",
+    "addr": "192.168.1.1",
+    "public": false
+  },
+  {
+    "name": "CGNAT",
+    "addr": "100.64.0.1",
+    "public": false
+  },
+  {
+    "name": "link-local (cloud metadata)",
+    "addr": "169.254.169.254",
+    "public": false
+  },
+  {
+    "name": "IETF protocol assignments",
+    "addr": "192.0.0.8",
+    "public": false
+  },
+  {
+    "name": "documentation 192.0.2/24",
+    "addr": "192.0.2.1",
+    "public": false
+  },
+  {
+    "name": "benchmarking",
+    "addr": "198.18.0.1",
+    "public": false
+  },
+  {
+    "name": "documentation 198.51.100/24",
+    "addr": "198.51.100.1",
+    "public": false
+  },
+  {
+    "name": "documentation 203.0.113/24",
+    "addr": "203.0.113.1",
+    "public": false
+  },
+  {
+    "name": "multicast IPv4",
+    "addr": "224.0.0.1",
+    "public": false
+  },
+  {
+    "name": "reserved",
+    "addr": "240.0.0.1",
+    "public": false
+  },
+  {
+    "name": "broadcast",
+    "addr": "255.255.255.255",
+    "public": false
+  },
+  {
+    "name": "IPv4-mapped loopback",
+    "addr": "::ffff:127.0.0.1",
+    "public": false
+  },
+  {
+    "name": "IPv4-mapped metadata",
+    "addr": "::ffff:169.254.169.254",
+    "public": false
+  },
+  {
+    "name": "unique local IPv6",
+    "addr": "fd00::1",
+    "public": false
+  },
+  {
+    "name": "link-local IPv6",
+    "addr": "fe80::1",
+    "public": false
+  },
+  {
+    "name": "link-local IPv6 with zone",
+    "addr": "fe80::1%eth0",
+    "public": false
+  },
+  {
+    "name": "multicast IPv6",
+    "addr": "ff02::1",
+    "public": false
+  },
+  {
+    "name": "site-local IPv6 (deprecated)",
+    "addr": "fec0::1",
+    "public": false
+  },
+  {
+    "name": "discard-only",
+    "addr": "100::1",
+    "public": false
+  },
+  {
+    "name": "documentation IPv6",
+    "addr": "2001:db8::1",
+    "public": false
+  },
+  {
+    "name": "NAT64 of a public IPv4",
+    "addr": "64:ff9b::5db8:d822",
+    "public": false
+  },
+  {
+    "name": "NAT64 of loopback",
+    "addr": "64:ff9b::7f00:1",
+    "public": false
+  },
+  {
+    "name": "local-use NAT64",
+    "addr": "64:ff9b:1::1",
+    "public": false
+  },
+  {
+    "name": "6to4 of a public IPv4",
+    "addr": "2002:5db8:d822::1",
+    "public": false
+  },
+  {
+    "name": "6to4 of a private IPv4",
+    "addr": "2002:c0a8:101::1",
+    "public": false
+  }
+]
