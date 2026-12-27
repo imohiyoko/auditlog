@@ -11,6 +11,7 @@ go get github.com/imohiyoko/imohiyoko-go
 | [`audit`](audit) | 操作ログの共通の形と出力。認証から操作、ログアウトまでを、SIEM で 1 本にたどれるようにする |
 | [`trace`](trace) | 1 つの要求がサービスをまたいでも変わらない ID（W3C Trace Context） |
 | [`netguard`](netguard) | 利用者が渡した URL へサーバーからつなぐときに、サーバーの内側へ届かないようにする（SSRF の対策） |
+| [`webhook`](webhook) | Webhook の署名と確かめ。Standard Webhooks と、今の `t=…,v1=…` の形 |
 
 - 言語によらない決まりは [`spec`](spec) に、JSON Schema とテスト例で置く。別の言語で作るときは `imohiyoko-<言語名>` とし、同じテスト例を通す
 - 新しい機能は、2 つ以上のサービスで同じものが要るときに、パッケージを分けて足す。パッケージどうしの依存は少なく保つ
@@ -80,3 +81,23 @@ if errors.Is(err, netguard.ErrNotPublic) {
 ```
 
 自分で `net.Dialer` を組むときは `Control: netguard.Control` を渡す。公開とみなすアドレスのテスト例は [`spec/netguard/addresses.json`](spec/netguard/addresses.json)。
+
+## webhook
+
+新しく作る Webhook は [Standard Webhooks](https://www.standardwebhooks.com/) にする。iam の `X-IAM-Signature` と billing の `Billing-Signature` が使う `t=<UNIX 秒>,v1=<16 進の HMAC-SHA256>`（Stripe と同じ形）も、受け手がいるので持つ。
+
+```go
+// 送る側
+webhook.Sign(req.Header, secret, "msg_…", time.Now(), body)
+
+// 受ける側。鍵の入れ替えの間は、新旧の鍵を両方渡す
+id, err := webhook.Verify(r.Header, body, [][]byte{newKey, oldKey}, webhook.Options{})
+if err != nil {
+    // errors.Is(err, webhook.ErrInvalid) か webhook.ErrExpired。送り手には 401 だけを返す
+}
+// id が前に受けたものなら、処理せずに 2xx を返す（送り手のやり直しで同じものが来る）
+```
+
+- 署名の時刻と今の差は、既定で前後 5 分まで受け付ける。署名が合わないときは、時刻が外れていても `ErrInvalid` にする
+- 鍵は `webhook.NewSecret()` で作る（`whsec_` と 32 バイトの base64）。空の鍵では何も受け付けない
+- テスト例は [`spec/webhook`](spec/webhook)。Standard Webhooks の仕様の例を含む
