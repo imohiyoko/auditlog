@@ -11,6 +11,7 @@ go get github.com/imohiyoko/imohiyoko-go
 | [`audit`](audit) | 操作ログの共通の形と出力。認証から操作、ログアウトまでを、SIEM で 1 本にたどれるようにする |
 | [`trace`](trace) | 1 つの要求がサービスをまたいでも変わらない ID（W3C Trace Context） |
 | [`netguard`](netguard) | 利用者が渡した URL へサーバーからつなぐときに、サーバーの内側へ届かないようにする（SSRF の対策） |
+| [`introspect`](introspect) | Bearer で受けたアクセストークンを、認可サーバーに問い合わせて確かめる（RFC 7662） |
 
 - 言語によらない決まりは [`spec`](spec) に、JSON Schema とテスト例で置く。別の言語で作るときは `imohiyoko-<言語名>` とし、同じテスト例を通す
 - 新しい機能は、2 つ以上のサービスで同じものが要るときに、パッケージを分けて足す。パッケージどうしの依存は少なく保つ
@@ -80,3 +81,27 @@ if errors.Is(err, netguard.ErrNotPublic) {
 ```
 
 自分で `net.Dialer` を組むときは `Control: netguard.Control` を渡す。公開とみなすアドレスのテスト例は [`spec/netguard/addresses.json`](spec/netguard/addresses.json)。
+
+## introspect
+
+API を持つサービス（リソースサーバー）が、受けたアクセストークンを認可サーバーに問い合わせる。標準の項目だけで確かめるので iam 以外でも使え、iam が足す項目（`org_id`・`sid`・`principal_type`・`act` など）はあれば `Token` に載る。
+
+```go
+c := &introspect.Client{
+    Endpoint: "https://iam.example.com/oauth2/introspect", // 空なら Issuer のディスカバリーから引く
+    Issuer:   "https://iam.example.com",
+    ClientID: "…", ClientSecret: "…",                     // このサービスの認証情報（client_secret_basic）
+    Audience: "https://api.example.com",                    // このサービスのリソースの URI
+}
+tok, err := c.Check(ctx, bearer, introspect.Proof{})
+switch {
+case errors.Is(err, introspect.ErrInactive): // 401
+case err != nil:                              // 503（認可サーバーにつながらない・設定の誤り）
+}
+// スコープや Org での判定は呼び出し側で：tok.HasScope("deals:write")、tok.OrgID
+```
+
+- 確かめるのは、`active`・`exp`・`nbf`・`iss`・`aud`、それに送信者制約（`cnf`）。DPoP や mTLS に結び付いたトークンは、要求から確かめた鍵（`Proof`）と合うときだけ受ける
+- `Audience` は必ず設定する。空にすると、ほかの API に向けたトークンも受けてしまう
+- `CacheTTL` を設定すると答えを覚える（トークンの `exp` まで）。覚えた分だけ失効の反映が遅れるので、既定は覚えない
+- テスト例は [`spec/introspect`](spec/introspect)
