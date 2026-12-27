@@ -14,6 +14,7 @@ go get github.com/imohiyoko/imohiyoko-go
 | [`introspect`](introspect) | Bearer で受けたアクセストークンを、認可サーバーに問い合わせて確かめる（RFC 7662） |
 | [`webhook`](webhook) | Webhook の署名と確かめ。Standard Webhooks と、今の `t=…,v1=…` の形 |
 | [`bff`](bff) | 画面を配る Go のサーバー（BFF）の OpenID Connect のログインとセッション。トークンはブラウザに渡さない |
+| [`usage`](usage) | API の呼び出しを「だれが・どの連携先で・どの操作を・どの種類のアプリで・どのネットワークから・何回」と 1 時間ごとにまとめる。振る舞いの変化の検知と SIEM での調べものに使う |
 
 - 言語によらない決まりは [`spec`](spec) に、JSON Schema とテスト例で置く。別の言語で作るときは `imohiyoko-<言語名>` とし、同じテスト例を通す
 - 新しい機能は、2 つ以上のサービスで同じものが要るときに、パッケージを分けて足す。パッケージどうしの依存は少なく保つ
@@ -69,6 +70,37 @@ err = rec.Record(ctx, audit.Event{Type: "deals.update", Result: audit.Success,
 - 種類・結果・主体の無いイベントは出さずにエラーにする
 - 転送・保管・改ざん検知は持たない。標準出力に 1 行ずつの JSON で出し、収集の仕組みに任せる。別の出力先は `Sink` を実装する（JSON にするときは `Marshal` を使う）
 - 項目を足すときは `v` を上げない。名前や意味を変えるときに上げる
+
+## usage
+
+API を持つサービスが、呼び出しを 1 時間ごと（`Options.Window`）にまとめて出す。1 回ごとの記録は出さない。
+
+```go
+c, err := usage.New("sales", usage.NewOCSFWriter(os.Stdout), usage.Options{
+    Networks:  asnTable,  // IP から ASN を引く表（usage.NetworkResolver）。無ければ範囲の HMAC
+    PrefixKey: key,       // 範囲の HMAC の鍵。再起動しても同じものを渡す
+})
+go c.Run(ctx, func(err error) { slog.Warn("usage", "error", err) })
+
+// 認証（audit.WithSubject）の後ろに置く
+mux.Handle("/v1/", auth(c.Middleware(api, usage.HTTPOptions{
+    ClientID: func(r *http.Request) string { return tokenFrom(r).ClientID },
+})))
+```
+
+```json
+{"v":1,"type":"usage.rollup","service":"sales","start":"2026-12-27T03:00:00Z","end":"2026-12-27T04:00:00Z",
+ "actor":{"type":"user","id":"usr_1"},"org_id":"org_X","client_id":"cli_web","operation":"GET /v1/deals/{id}",
+ "ua_class":"browser/chrome/windows","network":{"id":"as2516","asn":2516,"org":"KDDI"},"success":182,"failure":3}
+```
+
+- IP アドレスは、数える前に ASN（`as2516`）か、IPv4 /24・IPv6 /48 を鍵付きで HMAC にした値（`pfx:…`）に変える。アドレスそのものはどこにも残らない
+- User-Agent は、版を含まない種類（`browser/chrome/windows`、`cli/curl`、`lib/go` など）にする。規則は [`spec/usage/ua_class.json`](spec/usage/ua_class.json)
+- 操作の名前は既定で `http.ServeMux` の pattern。URL のパスをそのまま使わない（ID が入ると数が際限なく増える）
+- 4xx は `failure`、5xx は数えない（サービスの側の失敗で、使う人の振る舞いではない）
+- 1 つの枠で数える組み合わせは `MaxKeys`（既定 10 万）まで。超えたら主体ごとに `_other` にまとめ、それも置けなければ数えずに `Dropped` に足す
+- `NewOCSFWriter` は OCSF 1.3 の API Activity（class 6003）で出す。回数は `count`、枠は `start_time`・`end_time`
+- 数は統計で、監査の記録ではない。プロセスが落ちれば、その枠の分は失う。課金のように正確な数が要るものには使わない
 
 ## netguard
 
