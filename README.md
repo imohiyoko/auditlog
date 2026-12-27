@@ -13,6 +13,7 @@ go get github.com/imohiyoko/imohiyoko-go
 | [`netguard`](netguard) | 利用者が渡した URL へサーバーからつなぐときに、サーバーの内側へ届かないようにする（SSRF の対策） |
 | [`introspect`](introspect) | Bearer で受けたアクセストークンを、認可サーバーに問い合わせて確かめる（RFC 7662） |
 | [`webhook`](webhook) | Webhook の署名と確かめ。Standard Webhooks と、今の `t=…,v1=…` の形 |
+| [`bff`](bff) | 画面を配る Go のサーバー（BFF）の OpenID Connect のログインとセッション。トークンはブラウザに渡さない |
 
 - 言語によらない決まりは [`spec`](spec) に、JSON Schema とテスト例で置く。別の言語で作るときは `imohiyoko-<言語名>` とし、同じテスト例を通す
 - 新しい機能は、2 つ以上のサービスで同じものが要るときに、パッケージを分けて足す。パッケージどうしの依存は少なく保つ
@@ -126,3 +127,38 @@ if err != nil {
 - 署名の時刻と今の差は、既定で前後 5 分まで受け付ける。署名が合わないときは、時刻が外れていても `ErrInvalid` にする
 - 鍵は `webhook.NewSecret()` で作る（`whsec_` と 32 バイトの base64）。空の鍵では何も受け付けない
 - テスト例は [`spec/webhook`](spec/webhook)。Standard Webhooks の仕様の例を含む
+
+## bff
+
+画面を配る Go のサーバーが、OpenID Connect の秘密のクライアント（confidential client）としてログインし、トークンをサーバーの側だけに置く（[OAuth 2.0 for Browser-Based Applications](https://datatracker.ietf.org/doc/draft-ietf-oauth-browser-based-apps/) の BFF）。ブラウザが持つのは、意味の無い値の `HttpOnly` の Cookie だけ。iam の管理画面（iam の ADR 0145）と suite・mdm の画面で同じものを使う。
+
+```go
+c := &bff.Client{
+    Issuer: "https://iam.example.com", ClientID: "…", ClientSecret: "…",
+    RedirectURL: "https://app.example.com/auth/callback",
+    Scopes:   []string{"openid", "profile", "offline_access"},
+    Resource: "https://app.example.com/v1", // RFC 8707。空なら付けない
+    DPoP:     true,                          // アクセストークンをこのサーバーの鍵に結び付ける（RFC 9449）
+}
+m, err := bff.New(bff.Config{Client: c, Store: store, Key: key32}) // store は複数のプロセスなら共有のもの
+
+mux.HandleFunc("GET /auth/login", m.Login)       // ?return_to=/deals/1、直近の認証は ?max_age=300
+mux.HandleFunc("GET /auth/callback", m.Callback)
+mux.HandleFunc("POST /auth/logout", m.Logout)
+mux.HandleFunc("POST /auth/backchannel-logout", m.BackChannelLogout)
+mux.Handle("/api/", m.Require(api))               // セッションが無ければ 401 {"error":"login_required"}
+
+// API の中で：セッションと、リソースへの要求
+s, _ := m.Session(r)                 // s.Subject・s.SID・s.Claims・s.Data
+resp, err := m.Do(r, out, nil)       // out にトークン（と DPoP の証明）を付けて送る
+```
+
+- ログインは認可コードと PKCE（S256）、`state`・`nonce`。プロバイダーが求めれば PAR（RFC 9126）。ID トークンは署名（RS・PS・ES・EdDSA。HS と none は受けない）・`iss`・`aud`・`azp`・`exp`・`nonce`・`auth_time` を確かめる
+- ログインの往復の間の値は、封をした（AES-256-GCM）`__Host-` の Cookie に 10 分だけ預ける。戻り先は同じオリジンのパスに限る
+- セッションの Cookie は `__Host-`・`HttpOnly`・`Secure`。既定は `SameSite=Lax`、`Strict` にもできる。保存先には Cookie の値の SHA-256 と、封をした中身だけを置く
+- アクセストークンは期限の 30 秒前に、セッションごとに 1 つずつ取り直す。リフレッシュトークンが失効していたらセッションも終える
+- 書き込み（GET・HEAD・OPTIONS 以外）とログアウトは、別のオリジンからなら断る（`http.CrossOriginProtection`。`Sec-Fetch-Site` と `Origin` を見る）
+- ログアウトはリフレッシュトークンを失効させ（RFC 7009）、セッションを消す。Back-Channel Logout は同じ `sid`（無ければ `sub`）のセッションをすべて消す
+- 画面の側は、401 の `login_required` を受けたら `/auth/login?return_to=…` へ移すだけ。API が直近の認証を求めたら（RFC 9470 の `insufficient_user_authentication`）、`max_age` を付けて移す
+- iam の Org を選ばせるなど、ログインの要求に足すものは `Config.AuthOptions`、ログインのときの確かめや値の追加は `Config.OnLogin`
+- ログインやセッションの判定は、このサーバーで終える。画面（imohiyoko-ui）は API を呼ぶだけ
