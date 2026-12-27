@@ -11,7 +11,7 @@ import (
 
 // DirStore はいつもの値を 1 つのディレクトリーに 1 行 1 ファイルで置く Store。データベースを持たない小さなサービスが、
 // 1 つのプロセスで検知を動かすときに使う。ファイルの名前はキーの SHA-256 で、主体の ID はファイルの名前に出ない。
-// 書き込みは一時ファイルからの置き換えで、途中で落ちても前の行が残る。
+// 書き込みは同期した一時ファイルからの置き換えで、途中で落ちても前の行か新しい行のどちらかが残る（ディレクトリは同期しないので、電源断の直後は前の行に戻ることがある）。
 type DirStore struct {
 	Dir string
 }
@@ -38,6 +38,9 @@ func (s DirStore) Save(_ context.Context, key string, value []byte) error {
 		return err
 	}
 	_, werr := f.Write(value)
+	if werr == nil {
+		werr = f.Sync()
+	}
 	if cerr := f.Close(); werr == nil {
 		werr = cerr
 	}
