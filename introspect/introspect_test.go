@@ -129,6 +129,15 @@ func TestCache(t *testing.T) {
 	if _, err := c.Check(ctx, "broken", Proof{}); err != nil {
 		t.Errorf("読めない応答を使えないと覚えた：%v", err)
 	}
+	// nbf の前に断ったトークンも、nbf を過ぎたら聞き直す
+	active = []byte(`{"active":true,"sub":"usr_1","nbf":1767225620}`)
+	if _, err := c.Check(ctx, "early", Proof{}); !errors.Is(err, ErrInactive) {
+		t.Errorf("nbf の前：%v", err)
+	}
+	now = now.Add(10 * time.Second)
+	if _, err := c.Check(ctx, "early", Proof{}); err != nil {
+		t.Errorf("nbf の後も断った：%v", err)
+	}
 	calls.Store(2)
 	// 覚えない設定なら毎回聞く
 	c2 := &Client{Endpoint: s.URL, ClientID: "rs:1", ClientSecret: "s&cret"}

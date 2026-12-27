@@ -193,6 +193,9 @@ func (c *Client) remember(key [32]byte, tok Token, reason error, now time.Time) 
 	}
 	exp := now.Add(c.CacheTTL)
 	if reason != nil {
+		if !tok.notBefore.IsZero() && tok.notBefore.After(now) && tok.notBefore.Before(exp) {
+			exp = tok.notBefore // 使える時刻になったら聞き直す
+		}
 		tok = Token{}
 	} else if !tok.Expiry.IsZero() && tok.Expiry.Before(exp) {
 		exp = tok.Expiry
