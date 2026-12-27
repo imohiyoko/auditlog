@@ -158,7 +158,9 @@ func (c *Client) Check(ctx context.Context, token string, p Proof) (Token, error
 		if reason == nil {
 			reason = c.validate(tok, now)
 		}
-		c.remember(key, tok, reason, now)
+		if reason == nil || errors.Is(reason, ErrInactive) {
+			c.remember(key, tok, reason, now) // 読めない応答は覚えない（認可サーバーの不調で、使えるトークンを断り続けない）
+		}
 		if reason != nil {
 			return Token{}, reason
 		}
