@@ -130,6 +130,11 @@
     "public": false
   },
   {
+    "name": "IPv4-mapped public IPv6 with zone",
+    "addr": "::ffff:93.184.216.34%eth0",
+    "public": false
+  },
+  {
     "name": "multicast IPv6",
     "addr": "ff02::1",
     "public": false

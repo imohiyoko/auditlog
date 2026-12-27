@@ -88,7 +88,12 @@ func TestClientDoesNotFollowRedirects(t *testing.T) {
 	if c.CheckRedirect == nil || c.CheckRedirect(nil, nil) != http.ErrUseLastResponse {
 		t.Error("the client follows redirects")
 	}
-	if tr, ok := c.Transport.(*http.Transport); !ok || tr.Proxy != nil {
-		t.Error("the transport uses a proxy")
+	tr, ok := c.Transport.(*http.Transport)
+	if !ok || tr.Proxy != nil {
+		t.Fatal("the transport uses a proxy")
+	}
+	// 応答ヘッダーの期限は、使う側の Client の期限に任せる
+	if tr.ResponseHeaderTimeout != 0 {
+		t.Errorf("ResponseHeaderTimeout = %v", tr.ResponseHeaderTimeout)
 	}
 }
