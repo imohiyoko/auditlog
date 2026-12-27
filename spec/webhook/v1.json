@@ -1,0 +1,163 @@
+[
+  {
+    "name": "正しい署名",
+    "secrets": [
+      "iam-webhook-secret"
+    ],
+    "header": "t=1767225600,v1=713eab6ee704de68553b01158778ba1f1de73791d4d822bdbcecc78ec5a93c8b",
+    "body": "{\"id\":\"evt_1\",\"type\":\"user.created\"}",
+    "now": 1767225600,
+    "want": "ok"
+  },
+  {
+    "name": "5 分前までは受け付ける",
+    "secrets": [
+      "iam-webhook-secret"
+    ],
+    "header": "t=1767225600,v1=713eab6ee704de68553b01158778ba1f1de73791d4d822bdbcecc78ec5a93c8b",
+    "body": "{\"id\":\"evt_1\",\"type\":\"user.created\"}",
+    "now": 1767225900,
+    "want": "ok"
+  },
+  {
+    "name": "5 分を過ぎたら受け付けない",
+    "secrets": [
+      "iam-webhook-secret"
+    ],
+    "header": "t=1767225600,v1=713eab6ee704de68553b01158778ba1f1de73791d4d822bdbcecc78ec5a93c8b",
+    "body": "{\"id\":\"evt_1\",\"type\":\"user.created\"}",
+    "now": 1767225901,
+    "want": "expired"
+  },
+  {
+    "name": "5 分より先の時刻も受け付けない",
+    "secrets": [
+      "iam-webhook-secret"
+    ],
+    "header": "t=1767225600,v1=713eab6ee704de68553b01158778ba1f1de73791d4d822bdbcecc78ec5a93c8b",
+    "body": "{\"id\":\"evt_1\",\"type\":\"user.created\"}",
+    "now": 1767225299,
+    "want": "expired"
+  },
+  {
+    "name": "本文が違う",
+    "secrets": [
+      "iam-webhook-secret"
+    ],
+    "header": "t=1767225600,v1=713eab6ee704de68553b01158778ba1f1de73791d4d822bdbcecc78ec5a93c8b",
+    "body": "{\"id\":\"evt_1\",\"type\":\"user.created\"} ",
+    "now": 1767225600,
+    "want": "invalid"
+  },
+  {
+    "name": "鍵が違う",
+    "secrets": [
+      "other"
+    ],
+    "header": "t=1767225600,v1=713eab6ee704de68553b01158778ba1f1de73791d4d822bdbcecc78ec5a93c8b",
+    "body": "{\"id\":\"evt_1\",\"type\":\"user.created\"}",
+    "now": 1767225600,
+    "want": "invalid"
+  },
+  {
+    "name": "鍵の入れ替えの間は、新旧どちらの鍵でもよい",
+    "secrets": [
+      "new",
+      "iam-webhook-secret"
+    ],
+    "header": "t=1767225600,v1=713eab6ee704de68553b01158778ba1f1de73791d4d822bdbcecc78ec5a93c8b",
+    "body": "{\"id\":\"evt_1\",\"type\":\"user.created\"}",
+    "now": 1767225600,
+    "want": "ok"
+  },
+  {
+    "name": "v1 が複数あれば、どれか 1 つが合えばよい",
+    "secrets": [
+      "iam-webhook-secret"
+    ],
+    "header": "t=1767225600,v1=a6cf975ffefd0bde7cd7fc73ff7665ba1a515a33805646e90a5c2b11e8e8713e,v1=713eab6ee704de68553b01158778ba1f1de73791d4d822bdbcecc78ec5a93c8b",
+    "body": "{\"id\":\"evt_1\",\"type\":\"user.created\"}",
+    "now": 1767225600,
+    "want": "ok"
+  },
+  {
+    "name": "空白があってもよい",
+    "secrets": [
+      "iam-webhook-secret"
+    ],
+    "header": "t=1767225600, v1=713eab6ee704de68553b01158778ba1f1de73791d4d822bdbcecc78ec5a93c8b",
+    "body": "{\"id\":\"evt_1\",\"type\":\"user.created\"}",
+    "now": 1767225600,
+    "want": "ok"
+  },
+  {
+    "name": "知らない項目は読み飛ばす",
+    "secrets": [
+      "iam-webhook-secret"
+    ],
+    "header": "t=1767225600,v0=abc,v1=713eab6ee704de68553b01158778ba1f1de73791d4d822bdbcecc78ec5a93c8b",
+    "body": "{\"id\":\"evt_1\",\"type\":\"user.created\"}",
+    "now": 1767225600,
+    "want": "ok"
+  },
+  {
+    "name": "時刻が無い",
+    "secrets": [
+      "iam-webhook-secret"
+    ],
+    "header": "v1=713eab6ee704de68553b01158778ba1f1de73791d4d822bdbcecc78ec5a93c8b",
+    "body": "{\"id\":\"evt_1\",\"type\":\"user.created\"}",
+    "now": 1767225600,
+    "want": "invalid"
+  },
+  {
+    "name": "時刻が 2 つある",
+    "secrets": [
+      "iam-webhook-secret"
+    ],
+    "header": "t=1767225600,t=1767225600,v1=713eab6ee704de68553b01158778ba1f1de73791d4d822bdbcecc78ec5a93c8b",
+    "body": "{\"id\":\"evt_1\",\"type\":\"user.created\"}",
+    "now": 1767225600,
+    "want": "invalid"
+  },
+  {
+    "name": "時刻が数でない",
+    "secrets": [
+      "iam-webhook-secret"
+    ],
+    "header": "t=+1767225600,v1=657e78c45f7aebd4b0893d6c5b21586f0e342bed2c175de83b60452d5b7d333b",
+    "body": "{\"id\":\"evt_1\",\"type\":\"user.created\"}",
+    "now": 1767225600,
+    "want": "invalid"
+  },
+  {
+    "name": "署名が無い",
+    "secrets": [
+      "iam-webhook-secret"
+    ],
+    "header": "t=1767225600",
+    "body": "{\"id\":\"evt_1\",\"type\":\"user.created\"}",
+    "now": 1767225600,
+    "want": "invalid"
+  },
+  {
+    "name": "空の鍵では受け付けない",
+    "secrets": [
+      ""
+    ],
+    "header": "t=1767225600,v1=6e6fc7de55d4735d9b2ee321237a51b02af244bf61cf35aa94c1018ae90ba77b",
+    "body": "{\"id\":\"evt_1\",\"type\":\"user.created\"}",
+    "now": 1767225600,
+    "want": "invalid"
+  },
+  {
+    "name": "時刻を変えると合わない",
+    "secrets": [
+      "iam-webhook-secret"
+    ],
+    "header": "t=1767225601,v1=713eab6ee704de68553b01158778ba1f1de73791d4d822bdbcecc78ec5a93c8b",
+    "body": "{\"id\":\"evt_1\",\"type\":\"user.created\"}",
+    "now": 1767225600,
+    "want": "invalid"
+  }
+]

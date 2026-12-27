@@ -1,0 +1,185 @@
+[
+  {
+    "name": "仕様の例（Standard Webhooks の README）",
+    "secrets": [
+      "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+    ],
+    "headers": {
+      "webhook-id": "msg_p5jXN8AQM9LWM0D4loKWxJek",
+      "webhook-signature": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+      "webhook-timestamp": "1614265330"
+    },
+    "body": "{\"test\": 2432232314}",
+    "now": 1614265330,
+    "want": "ok"
+  },
+  {
+    "name": "鍵は whsec_ が無くてもよい",
+    "secrets": [
+      "MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+    ],
+    "headers": {
+      "webhook-id": "msg_p5jXN8AQM9LWM0D4loKWxJek",
+      "webhook-signature": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+      "webhook-timestamp": "1614265330"
+    },
+    "body": "{\"test\": 2432232314}",
+    "now": 1614265330,
+    "want": "ok"
+  },
+  {
+    "name": "5 分を過ぎたら受け付けない",
+    "secrets": [
+      "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+    ],
+    "headers": {
+      "webhook-id": "msg_p5jXN8AQM9LWM0D4loKWxJek",
+      "webhook-signature": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+      "webhook-timestamp": "1614265330"
+    },
+    "body": "{\"test\": 2432232314}",
+    "now": 1614265631,
+    "want": "expired"
+  },
+  {
+    "name": "5 分より先の時刻も受け付けない",
+    "secrets": [
+      "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+    ],
+    "headers": {
+      "webhook-id": "msg_p5jXN8AQM9LWM0D4loKWxJek",
+      "webhook-signature": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+      "webhook-timestamp": "1614265330"
+    },
+    "body": "{\"test\": 2432232314}",
+    "now": 1614265029,
+    "want": "expired"
+  },
+  {
+    "name": "本文が違う",
+    "secrets": [
+      "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+    ],
+    "headers": {
+      "webhook-id": "msg_p5jXN8AQM9LWM0D4loKWxJek",
+      "webhook-signature": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+      "webhook-timestamp": "1614265330"
+    },
+    "body": "{\"test\": 2432232315}",
+    "now": 1614265330,
+    "want": "invalid"
+  },
+  {
+    "name": "ID が違う",
+    "secrets": [
+      "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+    ],
+    "headers": {
+      "webhook-id": "msg_other",
+      "webhook-signature": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+      "webhook-timestamp": "1614265330"
+    },
+    "body": "{\"test\": 2432232314}",
+    "now": 1614265330,
+    "want": "invalid"
+  },
+  {
+    "name": "鍵が違う",
+    "secrets": [
+      "whsec_MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+    ],
+    "headers": {
+      "webhook-id": "msg_p5jXN8AQM9LWM0D4loKWxJek",
+      "webhook-signature": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+      "webhook-timestamp": "1614265330"
+    },
+    "body": "{\"test\": 2432232314}",
+    "now": 1614265330,
+    "want": "invalid"
+  },
+  {
+    "name": "鍵の入れ替えの間は、新旧どちらの鍵でもよい",
+    "secrets": [
+      "whsec_MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+      "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+    ],
+    "headers": {
+      "webhook-id": "msg_p5jXN8AQM9LWM0D4loKWxJek",
+      "webhook-signature": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+      "webhook-timestamp": "1614265330"
+    },
+    "body": "{\"test\": 2432232314}",
+    "now": 1614265330,
+    "want": "ok"
+  },
+  {
+    "name": "署名が複数あれば、どれか 1 つが合えばよい",
+    "secrets": [
+      "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+    ],
+    "headers": {
+      "webhook-id": "msg_p5jXN8AQM9LWM0D4loKWxJek",
+      "webhook-signature": "v1,hK4CWvngkaAwjY1pABLuUbOIkEJjW9tAapq1no4ojG0= v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+      "webhook-timestamp": "1614265330"
+    },
+    "body": "{\"test\": 2432232314}",
+    "now": 1614265330,
+    "want": "ok"
+  },
+  {
+    "name": "v1 でない署名は読み飛ばす",
+    "secrets": [
+      "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+    ],
+    "headers": {
+      "webhook-id": "msg_p5jXN8AQM9LWM0D4loKWxJek",
+      "webhook-signature": "v1a,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+      "webhook-timestamp": "1614265330"
+    },
+    "body": "{\"test\": 2432232314}",
+    "now": 1614265330,
+    "want": "invalid"
+  },
+  {
+    "name": "ID が無い",
+    "secrets": [
+      "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+    ],
+    "headers": {
+      "webhook-id": "",
+      "webhook-signature": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+      "webhook-timestamp": "1614265330"
+    },
+    "body": "{\"test\": 2432232314}",
+    "now": 1614265330,
+    "want": "invalid"
+  },
+  {
+    "name": "時刻が数でない",
+    "secrets": [
+      "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+    ],
+    "headers": {
+      "webhook-id": "msg_p5jXN8AQM9LWM0D4loKWxJek",
+      "webhook-signature": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+      "webhook-timestamp": "1614265330.0"
+    },
+    "body": "{\"test\": 2432232314}",
+    "now": 1614265330,
+    "want": "invalid"
+  },
+  {
+    "name": "署名が無い",
+    "secrets": [
+      "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+    ],
+    "headers": {
+      "webhook-id": "msg_p5jXN8AQM9LWM0D4loKWxJek",
+      "webhook-signature": "",
+      "webhook-timestamp": "1614265330"
+    },
+    "body": "{\"test\": 2432232314}",
+    "now": 1614265330,
+    "want": "invalid"
+  }
+]
