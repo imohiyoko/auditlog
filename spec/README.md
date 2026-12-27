@@ -10,6 +10,7 @@
 | `trace/traceparent.json` | `traceparent` から trace-id を取り出すテスト例。`want` が `null` なら受け付けない |
 | `introspect/responses.json` | イントロスペクションの応答の確かめのテスト例。`config`（`issuer`・`audience`）で、`now` に `response` を受け、要求の証し `proof` を添えると、`want`（`ok`・`inactive`・`error`）になる |
 | `webhook/v1.json`・`webhook/standard.json` | Webhook の署名の確かめのテスト例。`now`（UNIX 秒）に確かめると、`want`（`ok`・`invalid`・`expired`）になる。時刻の幅は前後 5 分 |
+| `usage/ua_class.json` | User-Agent を種類にするテスト例（`usage.UAClass`）。版の数字が変わっても同じ種類になる |
 | `netguard/addresses.json` | サーバーからつないでよい公開のアドレスかのテスト例。`public` が `false` ならつながない |
 
 - JSON は、項目の順を問わず値で比べる

@@ -1,0 +1,282 @@
+package usage
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/imohiyoko/imohiyoko-go/audit"
+)
+
+var alice = audit.Subject{Actor: audit.Actor{Type: audit.ActorUser, ID: "usr_1"}, OrgID: "org_1", SID: "ses_1"}
+
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *clock) now() time.Time  { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
+func (c *clock) set(t time.Time) { c.mu.Lock(); c.t = t; c.mu.Unlock() }
+
+func counter(t *testing.T, s Sink, o Options) (*Counter, *clock) {
+	t.Helper()
+	clk := &clock{t: time.Date(2026, 12, 27, 3, 10, 0, 0, time.UTC)}
+	o.Now = clk.now
+	if o.PrefixKey == nil {
+		o.PrefixKey = []byte("test-key")
+	}
+	c, err := New("sales", s, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, clk
+}
+
+type asnTable map[string]uint32
+
+func (a asnTable) LookupASN(addr netip.Addr) (uint32, string, bool) {
+	for p, asn := range a {
+		if netip.MustParsePrefix(p).Contains(addr) {
+			return asn, "AS" + p, true
+		}
+	}
+	return 0, "", false
+}
+
+func TestSpecUAClass(t *testing.T) {
+	b, err := os.ReadFile("../spec/usage/ua_class.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct{ UA, Want string }
+	if err := json.Unmarshal(b, &cases); err != nil || len(cases) == 0 {
+		t.Fatalf("cases: %v", err)
+	}
+	for _, c := range cases {
+		if got := UAClass(c.UA); got != c.Want {
+			t.Errorf("UAClass(%q) = %q, want %q", c.UA, got, c.Want)
+		}
+	}
+}
+
+func TestUAClassIgnoresVersions(t *testing.T) {
+	a := UAClass("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36")
+	b := UAClass("Mozilla/5.0 (Windows NT 11.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.86 Safari/537.36")
+	if a != b || !IsBrowser(a) {
+		t.Fatalf("%q != %q", a, b)
+	}
+	if UAClass("MyTool/1.0") != UAClass("MyTool/2.3") {
+		t.Fatal("other products should ignore versions")
+	}
+}
+
+func TestNetworkOf(t *testing.T) {
+	r := asnTable{"203.0.113.0/24": 64500}
+	if n := NetworkOf(netip.MustParseAddr("::ffff:203.0.113.7"), r, nil); n.ID != "as64500" || n.ASN != 64500 {
+		t.Fatalf("got %+v", n)
+	}
+	k := []byte("k")
+	a := NetworkOf(netip.MustParseAddr("198.51.100.1"), r, k)
+	b := NetworkOf(netip.MustParseAddr("198.51.100.200"), nil, k)
+	c := NetworkOf(netip.MustParseAddr("198.51.101.1"), nil, k)
+	if a.ID != b.ID || a.ID == c.ID || !strings.HasPrefix(a.ID, "pfx:") || strings.Contains(a.ID, "198") {
+		t.Fatalf("same /24 must match, others not, and the address must not show: %v %v %v", a, b, c)
+	}
+	if NetworkOf(netip.MustParseAddr("198.51.100.1"), nil, []byte("other")).ID == a.ID {
+		t.Fatal("a different key must give a different ID")
+	}
+	v6a := NetworkOf(netip.MustParseAddr("2001:db8:1:2::1"), nil, k)
+	v6b := NetworkOf(netip.MustParseAddr("2001:db8:1:ffff::1"), nil, k)
+	if v6a.ID != v6b.ID {
+		t.Fatal("same /48 must match")
+	}
+	if NetworkOf(netip.Addr{}, nil, k).ID != "unknown" {
+		t.Fatal("no address")
+	}
+}
+
+func TestCounterRollsUp(t *testing.T) {
+	var m Memory
+	c, clk := counter(t, &m, Options{Networks: asnTable{"203.0.113.0/24": 64500}})
+	ctx := audit.WithSubject(context.Background(), alice)
+	ua := "curl/8.11.1"
+	addr := netip.MustParseAddr("203.0.113.9")
+	for range 3 {
+		c.Add(ctx, Call{ClientID: "cli_web", Operation: "GET /v1/deals", UserAgent: ua, Addr: addr})
+	}
+	c.Add(ctx, Call{ClientID: "cli_web", Operation: "GET /v1/deals", UserAgent: ua, Addr: addr, Failure: true})
+	c.Add(context.Background(), Call{Operation: "GET /v1/deals"}) // 主体が無い
+	c.Add(context.Background(), Call{Subject: audit.Subject{Actor: audit.Actor{Type: audit.ActorAnonymous}}})
+	bob := audit.Subject{Actor: audit.Actor{Type: audit.ActorServiceAccount, ID: "sva_1"}, OrgID: "org_2"}
+	c.Add(ctx, Call{Subject: bob, Operation: "POST /v1/sync", UserAgent: "Go-http-client/2.0"}) // ctx の主体と混ぜない
+
+	clk.set(time.Date(2026, 12, 27, 4, 0, 5, 0, time.UTC))
+	if err := c.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rs := m.Rollups()
+	if len(rs) != 2 {
+		t.Fatalf("got %d rollups: %+v", len(rs), rs)
+	}
+	start, end := time.Date(2026, 12, 27, 3, 0, 0, 0, time.UTC), time.Date(2026, 12, 27, 4, 0, 0, 0, time.UTC)
+	want := Rollup{Version: 1, Type: Type, Service: "sales", Start: start, End: end, Actor: alice.Actor, OrgID: "org_1",
+		ClientID: "cli_web", Operation: "GET /v1/deals", UAClass: "cli/curl",
+		Network: Network{ID: "as64500", ASN: 64500, Org: "AS203.0.113.0/24"}, Success: 3, Failure: 1}
+	if rs[1] != want {
+		t.Fatalf("got  %+v\nwant %+v", rs[1], want)
+	}
+	if rs[0].Actor != bob.Actor || rs[0].OrgID != "org_2" || rs[0].Network.ID != "unknown" || rs[0].UAClass != "lib/go" {
+		t.Fatalf("got %+v", rs[0])
+	}
+	// 次の枠は前の枠の終わりから始まる
+	c.Add(ctx, Call{Operation: "x"})
+	clk.set(time.Date(2026, 12, 27, 5, 0, 1, 0, time.UTC))
+	c.Flush(ctx)
+	if rs := m.Rollups(); len(rs) != 3 || !rs[2].Start.Equal(end) || !rs[2].End.Equal(end.Add(time.Hour)) {
+		t.Fatalf("got %+v", rs[len(rs)-1])
+	}
+	// 何も無ければ出さない
+	clk.set(time.Date(2026, 12, 27, 6, 0, 1, 0, time.UTC))
+	c.Flush(ctx)
+	if len(m.Rollups()) != 3 {
+		t.Fatal("an empty window should write nothing")
+	}
+}
+
+func TestCounterBoundsMemory(t *testing.T) {
+	var m Memory
+	c, _ := counter(t, &m, Options{MaxKeys: 10})
+	ctx := audit.WithSubject(context.Background(), alice)
+	for i := range 100 {
+		c.Add(ctx, Call{Operation: "op", UserAgent: "Tool" + strings.Repeat("x", i) + "/1"})
+	}
+	other := audit.Subject{Actor: audit.Actor{Type: audit.ActorUser, ID: "usr_2"}}
+	for i := range 10 {
+		c.Add(ctx, Call{Subject: other, Operation: "op", UserAgent: "Other" + strings.Repeat("y", i) + "/1"})
+	}
+	c.Flush(ctx)
+	rs := m.Rollups()
+	if len(rs) > 11 {
+		t.Fatalf("%d keys, want at most 11", len(rs))
+	}
+	var total uint64
+	for _, r := range rs {
+		total += r.Calls()
+	}
+	if total+c.Dropped() != 110 {
+		t.Fatalf("counted %d + dropped %d, want 110", total, c.Dropped())
+	}
+	found := false
+	for _, r := range rs {
+		if r.Actor == alice.Actor && r.UAClass == Other {
+			found = r.Calls() == 90
+		}
+	}
+	if !found || c.Dropped() != 10 {
+		t.Fatalf("overflow: %+v dropped=%d", rs, c.Dropped())
+	}
+}
+
+func TestMiddleware(t *testing.T) {
+	var m Memory
+	c, _ := counter(t, &m, Options{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/deals/{id}", func(w http.ResponseWriter, r *http.Request) {
+		switch r.PathValue("id") {
+		case "forbidden":
+			w.WriteHeader(http.StatusForbidden)
+		case "broken":
+			w.WriteHeader(http.StatusInternalServerError)
+		case "hint":
+			w.WriteHeader(http.StatusEarlyHints)
+			w.Write([]byte("ok"))
+		default:
+			w.Write([]byte("ok"))
+		}
+	})
+	auth := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(audit.WithSubject(r.Context(), alice)))
+		})
+	}
+	h := auth(c.Middleware(mux, HTTPOptions{ClientID: func(*http.Request) string { return "cli_web" }}))
+	for _, id := range []string{"1", "2", "forbidden", "broken", "hint"} {
+		req := httptest.NewRequest("GET", "/v1/deals/"+id, nil)
+		req.RemoteAddr = "198.51.100.7:4431"
+		req.Header.Set("User-Agent", "curl/8.0")
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	c.Flush(context.Background())
+	rs := m.Rollups()
+	if len(rs) != 1 {
+		t.Fatalf("got %+v", rs)
+	}
+	r := rs[0]
+	if r.Operation != "GET /v1/deals/{id}" || r.Success != 3 || r.Failure != 1 || r.ClientID != "cli_web" ||
+		r.UAClass != "cli/curl" || !strings.HasPrefix(r.Network.ID, "pfx:") {
+		t.Fatalf("got %+v", r)
+	}
+}
+
+func TestWriters(t *testing.T) {
+	r := Rollup{Version: 1, Type: Type, Service: "sales", Start: time.Unix(0, 0).UTC(), End: time.Unix(3600, 0).UTC(),
+		Actor: alice.Actor, OrgID: "org_1", ClientID: "cli_web", Operation: "GET /v1/deals", UAClass: "cli/curl",
+		Network: Network{ID: "as64500", ASN: 64500, Org: "Example"}, Success: 5, Failure: 2}
+	var buf bytes.Buffer
+	if err := NewWriter(&buf).WriteRollups(context.Background(), []Rollup{r}); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"v":1,"type":"usage.rollup","service":"sales","start":"1970-01-01T00:00:00Z","end":"1970-01-01T01:00:00Z",` +
+		`"actor":{"type":"user","id":"usr_1"},"org_id":"org_1","client_id":"cli_web","operation":"GET /v1/deals","ua_class":"cli/curl",` +
+		`"network":{"id":"as64500","asn":64500,"org":"Example"},"success":5,"failure":2}` + "\n"
+	if buf.String() != want {
+		t.Fatalf("got  %swant %s", buf.String(), want)
+	}
+	buf.Reset()
+	if err := NewOCSFWriter(&buf).WriteRollups(context.Background(), []Rollup{r}); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("got %s", buf.String())
+	}
+	var v struct {
+		Class    int   `json:"class_uid"`
+		TypeUID  int   `json:"type_uid"`
+		Status   int   `json:"status_id"`
+		Count    int   `json:"count"`
+		Start    int64 `json:"start_time"`
+		End      int64 `json:"end_time"`
+		API      struct{ Operation string }
+		Endpoint struct {
+			UID string
+			AS  struct{ Number int } `json:"autonomous_system"`
+		} `json:"src_endpoint"`
+	}
+	json.Unmarshal([]byte(lines[1]), &v)
+	if v.Class != 6003 || v.TypeUID != 600399 || v.Status != 2 || v.Count != 2 || v.End != 3600000 || v.API.Operation != "GET /v1/deals" || v.Endpoint.AS.Number != 64500 {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestRunFlushesOnStop(t *testing.T) {
+	var m Memory
+	c, _ := counter(t, &m, Options{})
+	c.Add(audit.WithSubject(context.Background(), alice), Call{Operation: "x"})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { c.Run(ctx, nil); close(done) }()
+	cancel()
+	<-done
+	if len(m.Rollups()) != 1 {
+		t.Fatal("Run should flush when stopped")
+	}
+}
