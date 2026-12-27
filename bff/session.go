@@ -97,7 +97,7 @@ func New(cfg Config) (*Manager, error) {
 		return nil, errors.New("bff: Client.RedirectURL must be an absolute URL")
 	}
 	secure := u.Scheme == "https"
-	if h := u.Hostname(); !secure && h != "localhost" && h != "127.0.0.1" && h != "::1" {
+	if !secure && !(u.Scheme == "http" && loopback(u.Hostname())) {
 		return nil, errors.New("bff: Client.RedirectURL must be https (http is allowed only for localhost)")
 	}
 	if cfg.Name == "" {

@@ -8,8 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -308,8 +311,10 @@ func TestDiscoveryChecks(t *testing.T) {
 	if _, err := c.Discover(ctx()); err == nil {
 		t.Error("issuer が違うのに使った")
 	}
-	if _, _, err := c.AuthURL(ctx(), AuthOptions{}); err == nil {
-		t.Error("失敗を覚えていない")
+	// 失敗は覚えず、次に呼んだときに読み直す
+	c.Issuer = o.issuer()
+	if _, _, err := c.AuthURL(ctx(), AuthOptions{}); err != nil {
+		t.Errorf("失敗を覚えて、読み直さなかった：%v", err)
 	}
 	var oe *OAuthError
 	o2 := newOP(t)
@@ -335,4 +340,75 @@ func TestJWKChecks(t *testing.T) {
 		}
 	}
 	_ = elliptic.P256
+}
+
+func TestDiscoveryRetry(t *testing.T) {
+	o := newOP(t)
+	var down atomic.Bool
+	down.Store(true)
+	front := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		o.serve(w, r)
+	}))
+	t.Cleanup(front.Close)
+	o.srv = front // ディスカバリーの答えも front を指す
+	c := o.client()
+	if _, err := c.Discover(ctx()); err == nil {
+		t.Fatal("落ちているのに読めた")
+	}
+	down.Store(false)
+	if _, err := c.Discover(ctx()); err != nil {
+		t.Fatalf("戻ったのに読み直さない：%v", err)
+	}
+}
+
+func TestDiscoveryHTTP(t *testing.T) {
+	serve := func(endpoints func(self string) map[string]any) *httptest.Server {
+		var srv *httptest.Server
+		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			m := endpoints(srv.URL)
+			m["issuer"] = srv.URL
+			_ = json.NewEncoder(w).Encode(m)
+		}))
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	// 開発用の localhost なら http でもよい
+	local := serve(func(self string) map[string]any {
+		return map[string]any{"authorization_endpoint": self + "/authorize", "token_endpoint": self + "/token", "jwks_uri": self + "/jwks"}
+	})
+	c := &Client{Issuer: local.URL, ClientID: "app", RedirectURL: "http://localhost:8080/cb"}
+	if _, err := c.Discover(ctx()); err != nil {
+		t.Errorf("localhost の http を断った：%v", err)
+	}
+	// 本番のホスト名の http は断る
+	for name, ep := range map[string]string{
+		"authorization_endpoint": "http://iam.example.com/authorize",
+		"token_endpoint":         "http://iam.example.com/token",
+		"jwks_uri":               "http://iam.example.com/jwks",
+		"revocation_endpoint":    "http://iam.example.com/revoke",
+		"localhost に見せかけた名前":     "http://localhost.evil.example/token",
+	} {
+		srv := serve(func(self string) map[string]any {
+			m := map[string]any{"authorization_endpoint": self + "/authorize", "token_endpoint": self + "/token", "jwks_uri": self + "/jwks"}
+			key := name
+			if _, ok := m[key]; !ok && key != "revocation_endpoint" {
+				key = "token_endpoint"
+			}
+			m[key] = ep
+			return m
+		})
+		c := &Client{Issuer: srv.URL, ClientID: "app", RedirectURL: "http://localhost:8080/cb"}
+		if _, err := c.Discover(ctx()); err == nil {
+			t.Errorf("%s：%s を受けた", name, ep)
+		}
+	}
+	for host, want := range map[string]bool{"localhost": true, "127.0.0.1": true, "::1": true, "iam.example.com": false, "localhost.evil.example": false, "10.0.0.1": false} {
+		if got := loopback(host); got != want {
+			t.Errorf("loopback(%q) = %v", host, got)
+		}
+	}
 }
