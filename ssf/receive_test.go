@@ -278,3 +278,30 @@ func TestSubjectAdderTokenPost(t *testing.T) {
 		t.Fatalf("basic %d post %d", basic.Load(), post.Load())
 	}
 }
+
+// TestSubjectAdderTokenPostFailure は、post でのやり直しが失敗したらその結果を返し、方式を覚えないこと、
+// 渡された Client が転送を追う設定でもトークンの要求は転送しないことを確かめる。
+func TestSubjectAdderTokenPostFailure(t *testing.T) {
+	var basic, elsewhere atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { elsewhere.Add(1) }))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, _, ok := r.BasicAuth(); ok {
+			basic.Add(1)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		http.Redirect(w, r, other.URL+"/steal", http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	a := &ssf.SubjectAdder{Issuer: srv.URL, StreamID: "st_1", Client: &http.Client{}, ClientID: "svc:1", ClientSecret: "s"}
+	for i := 0; i < 2; i++ {
+		err := a.Add(context.Background(), "usr_1")
+		if err == nil || !strings.Contains(err.Error(), "307") {
+			t.Fatalf("want the post retry's 307, got %v", err)
+		}
+	}
+	if basic.Load() != 2 || elsewhere.Load() != 0 {
+		t.Fatalf("basic %d elsewhere %d", basic.Load(), elsewhere.Load())
+	}
+}

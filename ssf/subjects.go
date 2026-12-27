@@ -107,13 +107,9 @@ func (a *SubjectAdder) accessToken(ctx context.Context) (string, error) {
 	a.mu.Unlock()
 	body, status, err := a.requestToken(ctx, post)
 	if err == nil && !post && (status == http.StatusBadRequest || status == http.StatusUnauthorized) {
-		// client_secret_basic を受け付けない IAM のため、form に入れてもう一度だけ試す。
-		if b, s, e := a.requestToken(ctx, true); e == nil && s/100 == 2 {
-			body, status = b, s
-			a.mu.Lock()
-			a.post = true
-			a.mu.Unlock()
-		}
+		// client_secret_basic を受け付けない IAM のため、form に入れてもう一度だけ試す。結果はこちらで判断する。
+		post = true
+		body, status, err = a.requestToken(ctx, true)
 	}
 	if err != nil {
 		return "", err
@@ -130,7 +126,8 @@ func (a *SubjectAdder) accessToken(ctx context.Context) (string, error) {
 		life = 5 * time.Minute
 	}
 	a.mu.Lock()
-	a.token, a.expires = body.AccessToken, time.Now().Add(life-30*time.Second)
+	// 認証の方式は、トークンを確かめてから覚える。
+	a.token, a.expires, a.post = body.AccessToken, time.Now().Add(life-30*time.Second), post
 	a.mu.Unlock()
 	return body.AccessToken, nil
 }
@@ -160,7 +157,10 @@ func (a *SubjectAdder) requestToken(ctx context.Context, post bool) (tokenRespon
 		// RFC 6749 2.3.1：client_secret_basic の ID と秘密は form の形で符号化してから Basic にする。
 		req.SetBasicAuth(url.QueryEscape(a.ClientID), url.QueryEscape(a.ClientSecret))
 	}
-	resp, err := a.client().Do(req)
+	// 秘密を送るので、渡された Client が転送を追う設定でも、転送先には送らない。
+	c := *a.client()
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := c.Do(req)
 	if err != nil {
 		return body, 0, err
 	}
