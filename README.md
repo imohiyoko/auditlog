@@ -1,0 +1,54 @@
+# auditlog
+
+サービスの操作ログの、共通の形と出力（Go）。認証から操作、ログアウトまでを、SIEM で 1 本にたどれるようにする。
+
+- 依存は標準ライブラリだけ
+- 項目の名前と意味は [iam](https://github.com/imohiyoko/iam) の監査ログに合わせてある。`sid` で検索すれば、iam のログインとログアウト、各サービスの操作が並ぶ
+
+```
+iam       session.created     sid=ses_A  actor=usr_1  org=org_X
+sales     deals.update        sid=ses_A  actor=usr_1  org=org_X  trace=T1
+billing   quotes.create       sid=ses_A  actor=usr_1  org=org_X  trace=T1  act=sales
+iam       session.ended       sid=ses_A
+```
+
+## 使い方
+
+```go
+rec, err := auditlog.New("sales", auditlog.NewWriter(os.Stdout))
+
+// 要求を認証したところで 1 度だけ
+ctx = auditlog.WithSubject(ctx, auditlog.Subject{
+    Actor: auditlog.Actor{Type: auditlog.ActorUser, ID: "usr_…"},
+    OrgID: "org_…",
+    SID:   "ses_…", // iam のイントロスペクションの sid
+})
+
+// 操作のところでは、だれの操作かを書かなくてよい
+err = rec.Record(ctx, auditlog.Event{Type: "deals.update", Result: auditlog.Success,
+    Resource: &auditlog.Resource{Type: "deal", ID: "dea_…"}})
+```
+
+## 項目
+
+| 項目 | 中身 |
+|---|---|
+| `v`・`id`・`time` | 形の版、イベントの ID、時刻（UTC） |
+| `service` | 出したサービス |
+| `type`・`result` | 種類（`deals.update` など。サービスの中で重ならない名前）と `success` か `failure` |
+| `actor` | 主体の種類と公開 ID |
+| `org_id` | どの Org（テナント）の操作か |
+| `sid` | ログインの系列の ID。認証からログアウトまで変わらない |
+| `act` | 主体の代わりに呼んだサービスか運営者（RFC 8693 の `act`） |
+| `impersonation`・`impersonation_request` | 運営者のなりすましと、それを許した依頼 |
+| `trace_id` | 1 つの要求がサービスをまたいでも変わらない ID（W3C Trace Context） |
+| `resource`・`reasons`・`details` | 対象、失敗の理由のコード、補足 |
+
+## 決めごと
+
+- 個人情報と秘密を入れない。人は公開 ID で書く。`details` の秘密らしい項目（`password`・`token` など）と値（Bearer、JWT、秘密鍵など）は伏せるが、最後の網であって頼らない
+- 主体を書いたイベントに、`ctx` の主体を混ぜない。別の人の `sid` や Org が付かないようにするため
+- `Record` のエラーは「出ていない」こと。操作を止めるか通すかは、呼び出し側が決める
+- 種類・結果・主体の無いイベントは出さずにエラーにする
+- 転送・保管・改ざん検知は持たない。標準出力に 1 行ずつの JSON で出し、収集の仕組みに任せる。別の出力先は `Sink` を実装する（JSON にするときは `Marshal` を使う）
+- 項目を足すときは `v` を上げない。名前や意味を変えるときに上げる
