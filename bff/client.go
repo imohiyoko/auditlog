@@ -52,10 +52,9 @@ type Client struct {
 	// Now は今の時刻。nil なら time.Now。
 	Now func() time.Time
 
-	once sync.Once
+	mu   sync.Mutex // ディスカバリーの読み込みを 1 つずつにする
 	meta *Metadata
 	keys *keySet
-	err  error
 
 	nonceMu sync.Mutex
 	nonces  map[string]string // DPoP-Nonce。サーバー（origin）ごとに最後に受けた値
@@ -91,11 +90,20 @@ func (c *Client) http() *http.Client {
 	return &http.Client{Timeout: 10 * time.Second}
 }
 
-// Discover はディスカバリーを読む。初めて呼んだときだけ読み、以後は同じ答えを返す。
-// 失敗も覚えるので、起動のときに呼んで、失敗したら起動をやめる。
+// Discover はディスカバリーを読む。読めたら覚えて、以後は同じ答えを返す。失敗は覚えず、次に呼んだときに読み直す
+// （プロバイダーが落ちていても、戻れば再起動なしでログインできる）。
 func (c *Client) Discover(ctx context.Context) (*Metadata, error) {
-	c.once.Do(func() { c.meta, c.err = c.discover(ctx) })
-	return c.meta, c.err
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.meta != nil {
+		return c.meta, nil
+	}
+	m, err := c.discover(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c.meta = m
+	return m, nil
 }
 
 func (c *Client) discover(ctx context.Context) (*Metadata, error) {
@@ -123,22 +131,31 @@ func (c *Client) discover(ctx context.Context) (*Metadata, error) {
 		return nil, fmt.Errorf("bff: discovery: issuer %q does not match %q", m.Issuer, c.Issuer)
 	}
 	for name, e := range map[string]string{"authorization_endpoint": m.AuthorizationEndpoint, "token_endpoint": m.TokenEndpoint, "jwks_uri": m.JWKSURI} {
-		if !httpsURL(e) {
-			return nil, fmt.Errorf("bff: discovery: %s must be an https URL", name)
+		if !secureURL(e) {
+			return nil, fmt.Errorf("bff: discovery: %s must be an https URL (http is allowed only for localhost)", name)
 		}
 	}
 	for name, e := range map[string]string{"revocation_endpoint": m.RevocationEndpoint, "pushed_authorization_request_endpoint": m.PushedAuthorizationEndpoint} {
-		if e != "" && !httpsURL(e) {
-			return nil, fmt.Errorf("bff: discovery: %s must be an https URL", name)
+		if e != "" && !secureURL(e) {
+			return nil, fmt.Errorf("bff: discovery: %s must be an https URL (http is allowed only for localhost)", name)
 		}
 	}
 	c.keys = &keySet{url: m.JWKSURI, http: c.http}
 	return &m, nil
 }
 
-func httpsURL(s string) bool {
+// secureURL は https の URL か、開発用の localhost への http の URL かを返す。
+func secureURL(s string) bool {
 	u, err := url.Parse(s)
-	return err == nil && u.Scheme == "https" && u.Host != ""
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return u.Scheme == "https" || (u.Scheme == "http" && loopback(u.Hostname()))
+}
+
+// loopback は、手元の機械だけに届くホスト名かを返す（開発用に http を許す）。
+func loopback(host string) bool {
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
 func random() string {
