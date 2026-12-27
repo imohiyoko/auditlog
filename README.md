@@ -15,6 +15,7 @@ go get github.com/imohiyoko/imohiyoko-go
 | [`webhook`](webhook) | Webhook の署名と確かめ。Standard Webhooks と、今の `t=…,v1=…` の形 |
 | [`bff`](bff) | 画面を配る Go のサーバー（BFF）の OpenID Connect のログインとセッション。トークンはブラウザに渡さない |
 | [`usage`](usage) | API の呼び出しを「だれが・どの連携先で・どの操作を・どの種類のアプリで・どのネットワークから・何回」と 1 時間ごとにまとめる。振る舞いの変化の検知と SIEM での調べものに使う |
+| [`usage/baseline`](usage/baseline) | `usage` のまとめを主体ごとの「いつもの値」（1 人 1 行、約 3 KB）と比べ、使い方の変化を見つける。結果は OCSF と CAEP の risk-level-change で出す |
 
 - 言語によらない決まりは [`spec`](spec) に、JSON Schema とテスト例で置く。別の言語で作るときは `imohiyoko-<言語名>` とし、同じテスト例を通す
 - 新しい機能は、2 つ以上のサービスで同じものが要るときに、パッケージを分けて足す。パッケージどうしの依存は少なく保つ
@@ -101,6 +102,48 @@ mux.Handle("/v1/", auth(c.Middleware(api, usage.HTTPOptions{
 - 1 つの枠で数える組み合わせは `MaxKeys`（既定 10 万）まで。超えたら主体ごとに `_other` にまとめ、それも置けなければ数えずに `Dropped` に足す
 - `NewOCSFWriter` は OCSF 1.3 の API Activity（class 6003）で出す。回数は `count`、枠は `start_time`・`end_time`
 - 数は統計で、監査の記録ではない。プロセスが落ちれば、その枠の分は失う。課金のように正確な数が要るものには使わない
+
+## usage/baseline
+
+`usage` のまとめを受け、主体ごとの「いつもの値」と比べる。過去のログは検索しない。届いたまとめと、その人の 1 行だけを読む。
+
+```go
+d, err := baseline.New(store, hashKey, baseline.Config{
+    Sensitivity: catalog.Lookup, // API ごとの重要度（各サービスの宣言を集めたもの）
+})
+c, err := usage.New("sales", usage.Tee(usage.NewOCSFWriter(os.Stdout), baseline.Sink{
+    Detector: d,
+    OnFinding: func(ctx context.Context, f baseline.Finding) error {
+        return push(ctx, baseline.CAEP(f)) // iam へ（SSF の risk-level-change）。SIEM には baseline.OCSF(f)
+    },
+}), usage.Options{PrefixKey: key})
+```
+
+- いつもの値は、組み合わせ（サービス・操作・連携先・UA の種類・ネットワーク）を鍵付きのハッシュで 128 の入れ物に分けて足したもの（Count-Min Sketch と同じ考え方）。半減期 7 日で古い使い方を忘れる。入れ物が重なると見逃しになるが、誤検知は増えない
+- 見るもの：いつもは使わないネットワーク・UA の種類・組み合わせ、組み合わせの割合の変化、曜日と時刻ごとの量、失敗の割合、サービスアカウントのブラウザ。重なり方で LOW・MEDIUM・HIGH を決める
+- 使い始めの人は、同じグループ（既定は Org・主体の種類・主な連携先。`Config.Group` で監査担当などの役割に分けられる）のいつもの値と比べ、強さを 1 段下げる
+- MEDIUM 以上を知らせた枠は、すぐにはいつもの値に入れない（既定 72 時間）。`Confirm` で本人が確かめれば入れ、`Reject` で捨てる。攻撃者の使い方を覚えないため
+
+### API の重要度
+
+各サービスは API の定義と一緒に、操作ごとの重要度を宣言する。重要度は費用の重み（`Config.Weight`）とは別に持つ。
+
+```json
+{"GET /v1/deals": "internal", "GET /v1/customers/{id}": "confidential", "GET /v1/export": "restricted", "GET /v1/me": "public"}
+```
+
+| 重要度 | 例 |
+|---|---|
+| `public` | だれに見えても困らない情報、本人だけの情報 |
+| `internal` | 組織の中のふつうの情報。宣言の無い操作もこれとして扱う |
+| `confidential` | 他人の個人情報、取引の中身など、まとまって見られると困るもの |
+| `restricted` | 全件の書き出し、権限や鍵の設定、監査ログなど、1 回でも影響の大きいもの |
+
+- 重要な API の割合がいつもより大幅に高い（`usage.sensitive_shift`）、いつもは触らない重要な API を 1 つの枠でいくつも呼んだ（`usage.sensitive_breadth`）、重要な API での拒否が続いた（`usage.sensitive_probing`）を知らせる。割合と広さが重なるか、ほかの変化と重なれば HIGH
+- 監査担当のように、ふだんから重要な API を広く使う人は、その人のいつもの値に入っているので知らせない
+- CI では `Tiers.Missing` で、すべての操作に宣言があることを確かめる。動いているときに宣言の無かった操作は `Detector.Undeclared` で分かる
+
+合成データでの測り方は [`usage/baseline/evaluate`](usage/baseline/evaluate)。実際のサービスで測った数ではない。
 
 ## netguard
 
