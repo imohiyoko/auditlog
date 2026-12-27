@@ -10,6 +10,7 @@ import (
 )
 
 // Writer はまとめを 1 行ずつの JSON（JSON Lines）で書く Sink。標準出力に出し、ログの収集の仕組みで SIEM に送る使い方を想定する。
+// 書き込みは ctx の期限を見ない。止まることのある出力先（ネットワークなど）には、期限の付いた io.Writer を渡す。
 type Writer struct {
 	mu   sync.Mutex
 	w    io.Writer

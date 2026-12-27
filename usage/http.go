@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"bufio"
 	"net"
 	"net/http"
 	"net/netip"
@@ -81,9 +82,22 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // Flush は、http.Flusher を型で確かめるハンドラー（Server-Sent Events など）でも流せるようにする。
-func (w *statusWriter) Flush() {
+func (w *statusWriter) Flush() { _ = w.FlushError() }
+
+// FlushError は、http.ResponseController の Flush が元の ResponseWriter のエラーを受け取れるようにする。
+func (w *statusWriter) FlushError() error {
 	if w.status == 0 {
 		w.status = http.StatusOK
 	}
-	_ = http.NewResponseController(w.ResponseWriter).Flush()
+	return http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+// Hijack は、http.Hijacker を型で確かめるハンドラー（WebSocket など）でも接続を引き取れるようにする。
+// 元の ResponseWriter が対応していなければ http.ErrNotSupported を返す。引き取った呼び出しは成功として数える。
+func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	conn, rw, err := http.NewResponseController(w.ResponseWriter).Hijack()
+	if err == nil && w.status == 0 {
+		w.status = http.StatusSwitchingProtocols
+	}
+	return conn, rw, err
 }

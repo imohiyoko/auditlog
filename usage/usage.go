@@ -10,7 +10,7 @@
 // 使い方：
 //
 //	c, err := usage.New("sales", usage.NewWriter(os.Stdout), usage.Options{PrefixKey: key})
-//	go c.Run(ctx)
+//	go c.Run(ctx, nil)
 //	mux.Handle("/v1/", auth(c.Middleware(api, usage.HTTPOptions{ClientID: clientID})))
 package usage
 
@@ -23,6 +23,7 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -62,11 +63,15 @@ type Rollup struct {
 func (r Rollup) Calls() uint64 { return r.Success + r.Failure }
 
 // Combo は、検知で比べる組み合わせの名前（サービス・操作・連携先・UA の種類・ネットワーク）。
+// 項目は strconv.Quote で囲んで並べるので、項目に空白が入っていても別の組み合わせと同じ名前にはならない。
 func (r Rollup) Combo() string {
-	return r.Service + " " + r.Operation + " " + r.ClientID + " " + r.UAClass + " " + r.Network.ID
+	return strconv.Quote(r.Service) + " " + strconv.Quote(r.Operation) + " " + strconv.Quote(r.ClientID) + " " +
+		strconv.Quote(r.UAClass) + " " + strconv.Quote(r.Network.ID)
 }
 
-// Sink はまとめの出力先。エラーは受け付けなかったこと（そのまとめは失われる）。
+// Sink はまとめの出力先。Counter は送り直さない。エラーは一部またはすべてを受け付けなかったこと（Tee や Writer は途中まで
+// 出していることがある）で、そのまとめは失われるか、一部だけが残る。統計なので欠けや重なりは受け入れる。
+// ctx の期限を守る Sink にする（Run の最後の Flush には期限を付ける）。
 type Sink interface {
 	WriteRollups(ctx context.Context, rs []Rollup) error
 }
@@ -114,7 +119,27 @@ type Counter struct {
 	mu      sync.Mutex
 	start   time.Time
 	m       map[key]*count
+	closed  []window // 閉じたがまだ Flush していない枠
 	dropped uint64
+}
+
+// window は閉じた 1 つの枠。
+type window struct {
+	start, end time.Time
+	m          map[key]*count
+}
+
+// rotate は、今の枠が now までに終わっていれば閉じて closed に積み、now の枠を始める。c.mu を持って呼ぶ。
+func (c *Counter) rotate(now time.Time) {
+	end := c.start.Truncate(c.opt.Window).Add(c.opt.Window)
+	if now.Before(end) {
+		return
+	}
+	if len(c.m) > 0 {
+		c.closed = append(c.closed, window{start: c.start, end: end, m: c.m})
+		c.m = map[key]*count{}
+	}
+	c.start = now.Truncate(c.opt.Window)
 }
 
 var serviceRE = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
@@ -159,6 +184,8 @@ func (c *Counter) Add(ctx context.Context, call Call) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	// 呼び出しの時刻の枠に数える。Flush が遅れても、次の枠の呼び出しを前の枠に入れない。
+	c.rotate(c.opt.Now().UTC())
 	v := c.m[k]
 	if v == nil {
 		if len(c.m) >= c.opt.MaxKeys {
@@ -194,25 +221,29 @@ func (c *Counter) Dropped() uint64 {
 	return c.dropped
 }
 
-// Flush は今の枠を閉じて Sink に出す。枠の終わりは今の時刻を Window で切りそろえた時刻（まだ枠の途中なら今の時刻）。
+// Flush は、閉じた枠と今の枠を Sink に出す。今の枠がまだ途中なら、今の時刻で区切って出す（次の枠は今の時刻から始まる）。
 func (c *Counter) Flush(ctx context.Context) error {
-	now := c.opt.Now().UTC()
-	end := now.Truncate(c.opt.Window)
 	c.mu.Lock()
-	if !end.After(c.start) {
-		end = now
+	now := c.opt.Now().UTC()
+	c.rotate(now)
+	if len(c.m) > 0 {
+		c.closed = append(c.closed, window{start: c.start, end: now, m: c.m})
+		c.m = map[key]*count{}
+		c.start = now
 	}
-	m, start := c.m, c.start
-	c.m, c.start = map[key]*count{}, end
+	ws := c.closed
+	c.closed = nil
 	c.mu.Unlock()
-	if len(m) == 0 {
+	if len(ws) == 0 {
 		return nil
 	}
-	rs := make([]Rollup, 0, len(m))
-	for k, v := range m {
-		rs = append(rs, Rollup{Version: SchemaVersion, Type: Type, Service: c.service, Start: start, End: end,
-			Actor: k.actor, OrgID: k.org, ClientID: k.client, Operation: k.op, UAClass: k.ua,
-			Network: Network{ID: k.netID, ASN: k.asn, Org: k.netOrg}, Success: v.ok, Failure: v.fail})
+	var rs []Rollup
+	for _, w := range ws {
+		for k, v := range w.m {
+			rs = append(rs, Rollup{Version: SchemaVersion, Type: Type, Service: c.service, Start: w.start, End: w.end,
+				Actor: k.actor, OrgID: k.org, ClientID: k.client, Operation: k.op, UAClass: k.ua,
+				Network: Network{ID: k.netID, ASN: k.asn, Org: k.netOrg}, Success: v.ok, Failure: v.fail})
+		}
 	}
 	SortRollups(rs)
 	return c.sink.WriteRollups(ctx, rs)
@@ -225,6 +256,9 @@ func SortRollups(rs []Rollup) {
 			cmp.Compare(a.OrgID, b.OrgID), cmp.Compare(a.Combo(), b.Combo()))
 	})
 }
+
+// finalFlushTimeout は、Run が止まるときの最後の Flush の期限。出力先が応答しなくてもサービスの停止を止めない。
+const finalFlushTimeout = 10 * time.Second
 
 // Run は枠の終わりごとに Flush する。ctx が終われば最後に 1 度 Flush して戻る。Flush のエラーは onError に渡す（nil なら捨てる）。
 func (c *Counter) Run(ctx context.Context, onError func(error)) {
@@ -240,7 +274,9 @@ func (c *Counter) Run(ctx context.Context, onError func(error)) {
 		select {
 		case <-ctx.Done():
 			t.Stop()
-			report(c.Flush(context.WithoutCancel(ctx)))
+			fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalFlushTimeout)
+			report(c.Flush(fctx))
+			cancel()
 			return
 		case <-t.C:
 			report(c.Flush(ctx))

@@ -1,9 +1,12 @@
 package usage
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -151,6 +154,51 @@ func TestCounterRollsUp(t *testing.T) {
 	}
 }
 
+func TestCounterKeepsWindowsWhenFlushIsLate(t *testing.T) {
+	var m Memory
+	c, clk := counter(t, &m, Options{})
+	ctx := audit.WithSubject(context.Background(), alice)
+	c.Add(ctx, Call{Operation: "a"})
+	clk.set(time.Date(2026, 12, 27, 4, 0, 1, 0, time.UTC)) // 定期の Flush より先に次の枠の呼び出しが来る
+	c.Add(ctx, Call{Operation: "a"})
+	c.Add(ctx, Call{Operation: "a"})
+	clk.set(time.Date(2026, 12, 27, 5, 30, 0, 0, time.UTC))
+	c.Add(ctx, Call{Operation: "a"})
+	clk.set(time.Date(2026, 12, 27, 5, 40, 0, 0, time.UTC))
+	if err := c.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h := func(hh, mm int) time.Time { return time.Date(2026, 12, 27, hh, mm, 0, 0, time.UTC) }
+	want := []struct {
+		start, end time.Time
+		n          uint64
+	}{{h(3, 0), h(4, 0), 1}, {h(4, 0), h(5, 0), 2}, {h(5, 0), h(5, 40), 1}}
+	rs := m.Rollups()
+	if len(rs) != len(want) {
+		t.Fatalf("got %+v", rs)
+	}
+	for i, w := range want {
+		if !rs[i].Start.Equal(w.start) || !rs[i].End.Equal(w.end) || rs[i].Calls() != w.n {
+			t.Fatalf("%d: got %v-%v %d, want %v-%v %d", i, rs[i].Start, rs[i].End, rs[i].Calls(), w.start, w.end, w.n)
+		}
+	}
+	// 途中で区切った後は、区切った時刻から始まる
+	c.Add(ctx, Call{Operation: "a"})
+	clk.set(h(6, 0))
+	c.Flush(ctx)
+	if r := m.Rollups()[3]; !r.Start.Equal(h(5, 40)) || !r.End.Equal(h(6, 0)) {
+		t.Fatalf("got %v-%v", r.Start, r.End)
+	}
+}
+
+func TestComboIsUnambiguous(t *testing.T) {
+	a := Rollup{Operation: "GET /v1 x", ClientID: "y"}
+	b := Rollup{Operation: "GET /v1", ClientID: "x y"}
+	if a.Combo() == b.Combo() {
+		t.Fatalf("both are %q", a.Combo())
+	}
+}
+
 func TestCounterBoundsMemory(t *testing.T) {
 	var m Memory
 	c, _ := counter(t, &m, Options{MaxKeys: 10})
@@ -223,6 +271,56 @@ func TestMiddleware(t *testing.T) {
 	if r.Operation != "GET /v1/deals/{id}" || r.Success != 3 || r.Failure != 1 || r.ClientID != "cli_web" ||
 		r.UAClass != "cli/curl" || !strings.HasPrefix(r.Network.ID, "pfx:") {
 		t.Fatalf("got %+v", r)
+	}
+}
+
+type hijackRecorder struct {
+	*httptest.ResponseRecorder
+	hijacked bool
+}
+
+func (h *hijackRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	h.hijacked = true
+	a, b := net.Pipe()
+	b.Close()
+	return a, bufio.NewReadWriter(bufio.NewReader(a), bufio.NewWriter(a)), nil
+}
+
+func TestMiddlewareKeepsHijackAndFlushError(t *testing.T) {
+	var m Memory
+	c, clk := counter(t, &m, Options{})
+	h := c.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			t.Error("not a Hijacker")
+			return
+		}
+		conn, _, err := hj.Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		conn.Close()
+	}), HTTPOptions{Operation: func(*http.Request) string { return "GET /ws" }})
+	rec := &hijackRecorder{ResponseRecorder: httptest.NewRecorder()}
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/ws", nil).WithContext(audit.WithSubject(context.Background(), alice)))
+	if !rec.hijacked {
+		t.Fatal("the original writer was not hijacked")
+	}
+	// 対応していない writer では ErrNotSupported
+	h2 := c.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, _, err := w.(http.Hijacker).Hijack(); !errors.Is(err, http.ErrNotSupported) {
+			t.Errorf("got %v", err)
+		}
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Errorf("flush: %v", err)
+		}
+	}), HTTPOptions{})
+	h2.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/x", nil).WithContext(audit.WithSubject(context.Background(), alice)))
+	clk.set(time.Date(2026, 12, 27, 4, 0, 1, 0, time.UTC))
+	c.Flush(context.Background())
+	if rs := m.Rollups(); len(rs) != 2 || rs[0].Success != 1 || rs[0].Operation != "GET /ws" {
+		t.Fatalf("got %+v", rs)
 	}
 }
 
