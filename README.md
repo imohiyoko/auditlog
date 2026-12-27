@@ -14,6 +14,7 @@ go get github.com/imohiyoko/imohiyoko-go
 | [`introspect`](introspect) | Bearer で受けたアクセストークンを、認可サーバーに問い合わせて確かめる（RFC 7662） |
 | [`webhook`](webhook) | Webhook の署名と確かめ。Standard Webhooks と、今の `t=…,v1=…` の形 |
 | [`bff`](bff) | 画面を配る Go のサーバー（BFF）の OpenID Connect のログインとセッション。トークンはブラウザに渡さない |
+| [`extapi`](extapi) | 外部の SaaS などの API を呼ぶ口。認証（OAuth 2.0・API キー）、トークンの保存と取り直し、宛先の限定、やり直し。手元から呼ぶコマンドは [`cmd/extapi`](cmd/extapi) |
 | [`usage`](usage) | API の呼び出しを「だれが・どの連携先で・どの操作を・どの種類のアプリで・どのネットワークから・何回」と 1 時間ごとにまとめる。振る舞いの変化の検知と SIEM での調べものに使う |
 | [`usage/baseline`](usage/baseline) | `usage` のまとめを主体ごとの「いつもの値」（1 人 1 行、約 3 KB）と比べ、使い方の変化を見つける。結果は OCSF と CAEP の risk-level-change で出す |
 
@@ -237,3 +238,54 @@ resp, err := m.Do(r, out, nil)       // out にトークン（と DPoP の証明
 - 画面の側は、401 の `login_required` を受けたら `/auth/login?return_to=…` へ移すだけ。API が直近の認証を求めたら（RFC 9470 の `insufficient_user_authentication`）、`max_age` を付けて移す
 - iam の Org を選ばせるなど、ログインの要求に足すものは `Config.AuthOptions`、ログインのときの確かめや値の追加は `Config.OnLogin`
 - ログインやセッションの判定は、このサーバーで終える。画面（imohiyoko-ui）は API を呼ぶだけ
+
+## extapi
+
+外部の API（会計や決済の SaaS など）を呼ぶ共通の口。どの相手につなぐかは定義（`Service`）で渡し、このライブラリは特定の SaaS を知らない。
+
+```go
+c, err := extapi.New(extapi.Config{
+    Service: services["freee"], // extapi.ParseServices で読む。例は extapi/examples/services.json
+    Account: "org_…",           // 同じ相手への接続を見分ける名前
+    Store:   store,             // 封をした認証情報の保存先（Store を実装する）
+    Key:     key32,
+})
+l, err := c.Begin(ctx)                 // l.URL を開かせ、l はサーバーの側に取っておく
+err = c.Finish(ctx, l, state, code)    // 戻ってきたらトークンを取って保存する
+
+req, err := c.NewRequest(ctx, "GET", "/api/1/deals?company_id=…", nil)
+resp, err := c.Do(req)
+if errors.Is(err, extapi.ErrReconnect) { /* 人がもう一度許可する */ }
+```
+
+- 認証は、認可コード（PKCE）・client credentials・API キー
+- 認証情報は `base_url` の下への要求にだけ付ける。外への要求は断り、転送は追わない
+- リフレッシュトークンが一度しか使えない相手（freee など）でも切れないように、取り直しは接続ごとに1つずつ行い、呼び出し元が途中で諦めても保存まで続ける。`Store.Update` は、プロセスをまたいで1つずつ動くように実装する
+- 送り直すのは本文の無い GET と HEAD だけ（401 は1回、429・503 は `Retry-After` が 30 秒以内なら2回まで）。書き込みは、二重の登録を避けるため送り直さない
+- `Config.OnCall` で、呼んだ記録を残せる。クエリと本文は渡らない
+- 相手ごとの回数の上限は見ない。freee 会計は、事業所とアプリごとに1日 3,000 回から 10,000 回まで（契約による）。短い間に呼びすぎると、429 ではなく 403 が返る（[仕様](https://github.com/freee/freee-api-schema)）
+
+### 製品と自社用を分ける
+
+顧客に出す製品と、自社の業務とで、コードは共有し、次の3つは共有しない。
+
+| | 製品 | 自社の業務 |
+|---|---|---|
+| 接続先の定義 | 製品のリポジトリ | 手元の `services.json` |
+| 認証情報の保存先 | 製品のデータベース（顧客の Org ごと） | 手元のディレクトリー |
+| 封をする鍵 | 製品の環境 | 手元のディレクトリー |
+
+### コマンド
+
+自社で使う SaaS を、端末やスクリプトから呼ぶ。
+
+```sh
+go install github.com/imohiyoko/imohiyoko-go/cmd/extapi@latest
+extapi list                 # DIR/services.json の接続先（-dir か EXTAPI_DIR で変えられる）
+extapi set freee            # 相手に登録したアプリの Client ID と Client Secret
+extapi login freee          # ブラウザーで許可する
+extapi call freee GET '/api/1/deals?company_id={company_id}&limit=10'
+extapi call freee POST /api/1/deals -d @deal.json
+```
+
+鍵（`key`）は認証情報と同じディレクトリーに、本人だけが読める形で置く。封は、保存したファイルだけが漏れたときの備えで、そのディレクトリーを丸ごと読まれたら守れない。
