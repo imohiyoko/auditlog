@@ -1,0 +1,17 @@
+{
+  "freee": {
+    "base_url": "https://api.freee.co.jp",
+    "auth": {
+      "type": "oauth2",
+      "authorize_url": "https://accounts.secure.freee.co.jp/public_api/authorize",
+      "token_url": "https://accounts.secure.freee.co.jp/public_api/token",
+      "redirect_url": "http://127.0.0.1:54321/callback",
+      "params": { "prompt": "select_company" },
+      "fields": ["company_id"]
+    }
+  },
+  "example-key": {
+    "base_url": "https://api.example.com/v1",
+    "auth": { "type": "key", "header": "X-Api-Key" }
+  }
+}
