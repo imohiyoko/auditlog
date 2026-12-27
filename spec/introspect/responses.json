@@ -1,0 +1,510 @@
+[
+  {
+    "name": "使えるトークン",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "aud": [
+        "https://api.example.com"
+      ],
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer"
+    },
+    "now": 1767225600,
+    "want": "ok"
+  },
+  {
+    "name": "active が false",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": false
+    },
+    "now": 1767225600,
+    "want": "inactive"
+  },
+  {
+    "name": "active が無い",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "aud": [
+        "https://api.example.com"
+      ],
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer"
+    },
+    "now": 1767225600,
+    "want": "inactive"
+  },
+  {
+    "name": "active が文字列の true",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": "true",
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "aud": [
+        "https://api.example.com"
+      ],
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer"
+    },
+    "now": 1767225600,
+    "want": "error"
+  },
+  {
+    "name": "exp を過ぎた",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "aud": [
+        "https://api.example.com"
+      ],
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer"
+    },
+    "now": 1767229200,
+    "want": "inactive"
+  },
+  {
+    "name": "exp の 1 秒前",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "aud": [
+        "https://api.example.com"
+      ],
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer"
+    },
+    "now": 1767229199,
+    "want": "ok"
+  },
+  {
+    "name": "exp が無ければ期限を問わない",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "aud": [
+        "https://api.example.com"
+      ],
+      "scope": "read write",
+      "iat": 1767225600,
+      "token_type": "Bearer"
+    },
+    "now": 1999999999,
+    "want": "ok"
+  },
+  {
+    "name": "nbf より前",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "aud": [
+        "https://api.example.com"
+      ],
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer",
+      "nbf": 1767225601
+    },
+    "now": 1767225600,
+    "want": "inactive"
+  },
+  {
+    "name": "aud が 1 つの文字列",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "aud": "https://api.example.com",
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer"
+    },
+    "now": 1767225600,
+    "want": "ok"
+  },
+  {
+    "name": "aud に向け先が無い",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "aud": [
+        "https://other.example.com"
+      ],
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer"
+    },
+    "now": 1767225600,
+    "want": "inactive"
+  },
+  {
+    "name": "aud が無い",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer"
+    },
+    "now": 1767225600,
+    "want": "inactive"
+  },
+  {
+    "name": "Audience を設定しなければ aud を問わない",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": ""
+    },
+    "response": {
+      "active": true,
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer"
+    },
+    "now": 1767225600,
+    "want": "ok"
+  },
+  {
+    "name": "iss が違う",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://evil.example.com",
+      "aud": [
+        "https://api.example.com"
+      ],
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer"
+    },
+    "now": 1767225600,
+    "want": "inactive"
+  },
+  {
+    "name": "iss が無ければ問わない",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "aud": [
+        "https://api.example.com"
+      ],
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer"
+    },
+    "now": 1767225600,
+    "want": "ok"
+  },
+  {
+    "name": "sub も client_id も無い",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "iss": "https://iam.example.com",
+      "aud": [
+        "https://api.example.com"
+      ],
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer"
+    },
+    "now": 1767225600,
+    "want": "inactive"
+  },
+  {
+    "name": "sub が無ければ client_id が主体",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "aud": [
+        "https://api.example.com"
+      ],
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer"
+    },
+    "now": 1767225600,
+    "want": "ok"
+  },
+  {
+    "name": "DPoP に結び付いたトークンで、鍵が合う",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "aud": [
+        "https://api.example.com"
+      ],
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer",
+      "cnf": {
+        "jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
+      }
+    },
+    "now": 1767225600,
+    "want": "ok",
+    "proof": {
+      "dpop_jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
+    }
+  },
+  {
+    "name": "DPoP に結び付いたトークンで、証しが無い",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "aud": [
+        "https://api.example.com"
+      ],
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer",
+      "cnf": {
+        "jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
+      }
+    },
+    "now": 1767225600,
+    "want": "inactive"
+  },
+  {
+    "name": "DPoP に結び付いたトークンで、鍵が違う",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "aud": [
+        "https://api.example.com"
+      ],
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer",
+      "cnf": {
+        "jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
+      }
+    },
+    "now": 1767225600,
+    "want": "inactive",
+    "proof": {
+      "dpop_jkt": "other"
+    }
+  },
+  {
+    "name": "証明書に結び付いたトークンで、証明書が合う",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "aud": [
+        "https://api.example.com"
+      ],
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer",
+      "cnf": {
+        "x5t#S256": "bwcK0esc3ACC3DB2Y5_lESsXE8o9ltc05O89jdN-dg2"
+      }
+    },
+    "now": 1767225600,
+    "want": "ok",
+    "proof": {
+      "cert_thumbprint": "bwcK0esc3ACC3DB2Y5_lESsXE8o9ltc05O89jdN-dg2"
+    }
+  },
+  {
+    "name": "証明書に結び付いたトークンで、証明書が無い",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "aud": [
+        "https://api.example.com"
+      ],
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer",
+      "cnf": {
+        "x5t#S256": "bwcK0esc3ACC3DB2Y5_lESsXE8o9ltc05O89jdN-dg2"
+      }
+    },
+    "now": 1767225600,
+    "want": "inactive"
+  },
+  {
+    "name": "結び付いていないトークンは、証しがあってもよい",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "aud": [
+        "https://api.example.com"
+      ],
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer"
+    },
+    "now": 1767225600,
+    "want": "ok",
+    "proof": {
+      "dpop_jkt": "x"
+    }
+  },
+  {
+    "name": "aud が数",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "aud": 1,
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer"
+    },
+    "now": 1767225600,
+    "want": "inactive"
+  }
+]
