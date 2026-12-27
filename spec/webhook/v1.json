@@ -121,6 +121,16 @@
     "want": "invalid"
   },
   {
+    "name": "空の時刻の後に時刻がある",
+    "secrets": [
+      "iam-webhook-secret"
+    ],
+    "header": "t=,t=1767225600,v1=713eab6ee704de68553b01158778ba1f1de73791d4d822bdbcecc78ec5a93c8b",
+    "body": "{\"id\":\"evt_1\",\"type\":\"user.created\"}",
+    "now": 1767225600,
+    "want": "invalid"
+  },
+  {
     "name": "時刻が数でない",
     "secrets": [
       "iam-webhook-secret"

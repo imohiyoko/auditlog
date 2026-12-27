@@ -19,6 +19,7 @@ func SignV1(secret []byte, t time.Time, body []byte) string {
 // どれか 1 つが secrets のどれかと合えば受け付ける。
 func VerifyV1(header string, body []byte, secrets [][]byte, o Options) error {
 	var ts string
+	var seen bool // t が来たか（値が空でも 1 つと数える）
 	var sigs [][]byte
 	for part := range strings.SplitSeq(header, ",") {
 		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
@@ -27,10 +28,10 @@ func VerifyV1(header string, body []byte, secrets [][]byte, o Options) error {
 		}
 		switch k {
 		case "t":
-			if ts != "" {
+			if seen {
 				return ErrInvalid // 時刻が 2 つあるものは、どちらで確かめたかが曖昧になる
 			}
-			ts = v
+			ts, seen = v, true
 		case "v1":
 			if b, err := hex.DecodeString(v); err == nil && len(b) == 32 {
 				sigs = append(sigs, b)
