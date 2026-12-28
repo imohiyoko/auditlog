@@ -290,3 +290,11 @@ extapi call freee POST /api/1/deals -d @deal.json
 ```
 
 鍵（`key`）は認証情報と同じディレクトリーに、本人だけが読める形で置く。封は、保存したファイルだけが漏れたときの備えで、そのディレクトリーを丸ごと読まれたら守れない。
+
+## 開発への参加
+
+足りないものや不具合があれば、気軽に Issue や Pull Request をください（[CONTRIBUTING.md](CONTRIBUTING.md)）。脆弱性は公開の場所に書かず、[SECURITY.md](SECURITY.md) の方法で報告してください。
+
+## ライセンス
+
+[Apache License 2.0](LICENSE)
