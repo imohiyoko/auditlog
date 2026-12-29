@@ -375,8 +375,12 @@ func (c *Client) validate(t Token, now time.Time) error {
 // bound は、送信者制約の付いたトークンが、要求で示された鍵や証明書と合うかを確かめる。
 func bound(t Token, p Proof) error {
 	cnf := t.Confirmation
-	if cnf == nil || (cnf.JKT == "" && cnf.X5TS256 == "") {
+	if cnf == nil {
 		return nil
+	}
+	if cnf.JKT == "" && cnf.X5TS256 == "" {
+		// 送信者制約は付いているが、確かめ方を知らない。持ち主か分からないまま、ただの Bearer として通さない
+		return fmt.Errorf("%w: unsupported confirmation method", ErrInactive)
 	}
 	if cnf.JKT != "" && cnf.JKT != p.DPoPJKT {
 		return fmt.Errorf("%w: DPoP key does not match", ErrInactive)

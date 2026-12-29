@@ -408,3 +408,18 @@ func TestParseServices(t *testing.T) {
 		}
 	}
 }
+
+// つながらないときのエラーにも、クエリを載せない。
+func TestOnCallErrHasNoQuery(t *testing.T) {
+	p := newProvider(t)
+	var seen []Call
+	c := connect(t, Config{Service: p.service(), Account: "x", Store: &MemoryStore{}, Key: key(1), HTTP: &http.Client{},
+		OnCall: func(_ context.Context, v Call) { seen = append(seen, v) }})
+	p.api = func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }
+	if _, err := call(t, c, "GET", "/me?name=taro", ""); err == nil {
+		t.Fatal("want an error")
+	}
+	if len(seen) == 0 || seen[0].Err == nil || strings.Contains(seen[0].Err.Error(), "taro") {
+		t.Errorf("calls = %+v", seen)
+	}
+}

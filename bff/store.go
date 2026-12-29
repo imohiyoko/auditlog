@@ -35,6 +35,14 @@ type Store interface {
 	DeleteBy(ctx context.Context, subject, sid string) error
 }
 
+// Replacer は、セッションがまだあるときだけ置き換えられる Store。更新の途中でログアウトしたセッションを作り直さないために、
+// 確かめて置き換えるまでを 1 つの操作で行う（SQL なら UPDATE … WHERE key = …）。Store が実装していなければ、
+// Get で確かめてから Put する（その間のログアウトは止められない）。
+type Replacer interface {
+	// Replace は Key のセッションを置き換える。無ければ ErrNotFound。
+	Replace(ctx context.Context, r Record) error
+}
+
 // MemoryStore はプロセスのメモリーに置く保存先。再起動で消え、プロセスをまたいで共有しない。
 type MemoryStore struct {
 	mu sync.Mutex
@@ -52,6 +60,17 @@ func (s *MemoryStore) Put(_ context.Context, r Record) error {
 		if !now.Before(v.Expires) {
 			delete(s.m, k)
 		}
+	}
+	s.m[r.Key] = r
+	return nil
+}
+
+// Replace はまだあるセッションだけを置き換える（Replacer）。
+func (s *MemoryStore) Replace(_ context.Context, r Record) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.m[r.Key]; !ok {
+		return ErrNotFound
 	}
 	s.m[r.Key] = r
 	return nil

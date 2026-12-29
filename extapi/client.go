@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -178,7 +179,12 @@ func (c *Client) send(r *http.Request) (*http.Response, error) {
 	start := time.Now()
 	resp, err := c.http.Do(r)
 	if c.cfg.OnCall != nil {
-		v := Call{Service: c.cfg.Service.Name, Account: c.cfg.Account, Method: r.Method, Path: r.URL.Path, Duration: time.Since(start), Err: err}
+		// url.Error の文には、クエリの付いた URL が入る。Call にはクエリを載せない
+		cause := err
+		if ue, ok := errors.AsType[*url.Error](err); ok {
+			cause = ue.Err
+		}
+		v := Call{Service: c.cfg.Service.Name, Account: c.cfg.Account, Method: r.Method, Path: r.URL.Path, Duration: time.Since(start), Err: cause}
 		if resp != nil {
 			v.Status = resp.StatusCode
 		}

@@ -506,5 +506,56 @@
     },
     "now": 1767225600,
     "want": "inactive"
+  },
+  {
+    "name": "知らない送信者制約（cnf の kid だけ）は、確かめられないので通さない",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "aud": [
+        "https://api.example.com"
+      ],
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer",
+      "cnf": {
+        "kid": "k1"
+      }
+    },
+    "now": 1767225600,
+    "want": "inactive",
+    "proof": {
+      "dpop_jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
+    }
+  },
+  {
+    "name": "cnf が null なら送信者制約なし",
+    "config": {
+      "issuer": "https://iam.example.com",
+      "audience": "https://api.example.com"
+    },
+    "response": {
+      "active": true,
+      "sub": "usr_1",
+      "client_id": "cli_1",
+      "iss": "https://iam.example.com",
+      "aud": [
+        "https://api.example.com"
+      ],
+      "scope": "read write",
+      "exp": 1767229200,
+      "iat": 1767225600,
+      "token_type": "Bearer",
+      "cnf": null
+    },
+    "now": 1767225600,
+    "want": "ok"
   }
 ]

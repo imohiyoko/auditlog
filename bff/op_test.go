@@ -34,6 +34,7 @@ type op struct {
 	idClaims   func(code url.Values) map[string]any
 	tokenType  string
 	refreshOut map[string]any
+	onRefresh  func() // 取り直しの途中で呼ぶ
 }
 
 func newOP(t *testing.T) *op {
@@ -165,6 +166,9 @@ func (o *op) serve(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			out := map[string]any{"access_token": "at2", "token_type": tt, "expires_in": 300}
+			if o.onRefresh != nil {
+				o.onRefresh()
+			}
 			for k, v := range o.refreshOut {
 				out[k] = v
 			}

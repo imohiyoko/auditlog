@@ -101,7 +101,7 @@ mux.Handle("/v1/", auth(c.Middleware(api, usage.HTTPOptions{
 - User-Agent は、版を含まない種類（`browser/chrome/windows`、`cli/curl`、`lib/go` など）にする。規則は [`spec/usage/ua_class.json`](spec/usage/ua_class.json)
 - 操作の名前は既定で `http.ServeMux` の pattern。URL のパスをそのまま使わない（ID が入ると数が際限なく増える）
 - 4xx は `failure`、5xx は数えない（サービスの側の失敗で、使う人の振る舞いではない）
-- 1 つの枠で数える組み合わせは `MaxKeys`（既定 10 万）まで。超えたら主体ごとに `_other` にまとめ、それも置けなければ数えずに `Dropped` に足す
+- 1 つの枠で数える組み合わせは `MaxKeys`（既定 10 万）、そのうち 1 人の主体の分は `MaxKeysPerActor`（既定 2,000）まで。超えたら主体ごとに `_other` にまとめ、それも置けなければ数えずに `Dropped` に足す
 - `NewOCSFWriter` は OCSF 1.3 の API Activity（class 6003）で出す。回数は `count`、枠は `start_time`・`end_time`
 - 数は統計で、監査の記録ではない。プロセスが落ちれば、その枠の分は失う。課金のように正確な数が要るものには使わない
 
@@ -180,7 +180,7 @@ case err != nil:                              // 503（認可サーバーにつ�
 // スコープや Org での判定は呼び出し側で：tok.HasScope("deals:write")、tok.OrgID
 ```
 
-- 確かめるのは、`active`・`exp`・`nbf`・`iss`・`aud`、それに送信者制約（`cnf`）。DPoP や mTLS に結び付いたトークンは、要求から確かめた鍵（`Proof`）と合うときだけ受ける
+- 確かめるのは、`active`・`exp`・`nbf`・`iss`・`aud`、それに送信者制約（`cnf`）。DPoP や mTLS に結び付いたトークンは、要求から確かめた鍵（`Proof`）と合うときだけ受ける。知らない種類の `cnf` が付いたトークンは、確かめられないので受けない
 - `Audience` は必ず設定する。空にすると、ほかの API に向けたトークンも受けてしまう
 - `CacheTTL` を設定すると答えを覚える（トークンの `exp` まで）。覚えた分だけ失効の反映が遅れるので、既定は覚えない
 - テスト例は [`spec/introspect`](spec/introspect)
