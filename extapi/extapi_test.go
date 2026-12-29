@@ -423,3 +423,41 @@ func TestOnCallErrHasNoQuery(t *testing.T) {
 		t.Errorf("calls = %+v", seen)
 	}
 }
+
+type transportFunc func(*http.Request) (*http.Response, error)
+
+func (f transportFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// 包まれた url.Error や、読めない Location の解析エラーにも、クエリを載せない。元のエラーの種類は errors.Is で分かる。
+func TestOnCallErrHidesNestedURL(t *testing.T) {
+	cause := errors.New("proxy said no to https://x.example/?name=taro")
+	for name, tr := range map[string]transportFunc{
+		"nested": func(r *http.Request) (*http.Response, error) {
+			return nil, fmt.Errorf("transport: %w", &url.Error{Op: "Get", URL: r.URL.String(), Err: cause})
+		},
+		"location": func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 302, Header: http.Header{"Location": {"/%zz?name=taro"}}, Body: http.NoBody, Request: r}, nil
+		},
+		"timeout": func(*http.Request) (*http.Response, error) { return nil, context.DeadlineExceeded },
+	} {
+		p := newProvider(t)
+		var seen []Call
+		c := connect(t, Config{Service: p.service(), Account: "x", Store: &MemoryStore{}, Key: key(1),
+			HTTP: &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+				if !strings.HasSuffix(r.URL.Path, "/me") {
+					return http.DefaultTransport.RoundTrip(r) // 許可の手続き
+				}
+				return tr(r)
+			})},
+			OnCall: func(_ context.Context, v Call) { seen = append(seen, v) }})
+		if _, err := call(t, c, "GET", "/me?name=taro", ""); err == nil {
+			t.Fatalf("%s: want an error", name)
+		}
+		if len(seen) == 0 || seen[0].Err == nil || strings.Contains(seen[0].Err.Error(), "taro") {
+			t.Fatalf("%s: calls = %+v", name, seen)
+		}
+		if name == "nested" && !errors.Is(seen[0].Err, cause) || name == "timeout" && !errors.Is(seen[0].Err, context.DeadlineExceeded) {
+			t.Errorf("%s: the cause is lost: %v", name, seen[0].Err)
+		}
+	}
+}

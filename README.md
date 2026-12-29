@@ -101,7 +101,7 @@ mux.Handle("/v1/", auth(c.Middleware(api, usage.HTTPOptions{
 - User-Agent は、版を含まない種類（`browser/chrome/windows`、`cli/curl`、`lib/go` など）にする。規則は [`spec/usage/ua_class.json`](spec/usage/ua_class.json)
 - 操作の名前は既定で `http.ServeMux` の pattern。URL のパスをそのまま使わない（ID が入ると数が際限なく増える）
 - 4xx は `failure`、5xx は数えない（サービスの側の失敗で、使う人の振る舞いではない）
-- 1 つの枠で数える組み合わせは `MaxKeys`（既定 10 万）、そのうち 1 人の主体の分は `MaxKeysPerActor`（既定 2,000）まで。超えたら主体ごとに `_other` にまとめ、それも置けなければ数えずに `Dropped` に足す
+- 1 つの枠で数える組み合わせは `MaxKeys`（既定 10 万）、そのうち 1 人の主体の分は `MaxKeysPerActor`（既定 2,000）まで。超えたら主体と Org ごとに `_other` にまとめ（1 人の主体のまとめが上限の 1 割を超えたら Org も `_other` にする）、それも置けなければ数えずに `Dropped` に足す
 - `NewOCSFWriter` は OCSF 1.3 の API Activity（class 6003）で出す。回数は `count`、枠は `start_time`・`end_time`
 - 数は統計で、監査の記録ではない。プロセスが落ちれば、その枠の分は失う。課金のように正確な数が要るものには使わない
 

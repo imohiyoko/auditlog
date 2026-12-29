@@ -262,6 +262,7 @@ func (m *Manager) save(ctx context.Context, s *Session) error {
 }
 
 // replace は、まだあるセッションだけを置き換える。読んだ後にログアウトで消えていれば ErrNoSession（消えたものを作り直さない）。
+// 必ず見つけられるのは Store が Replacer を満たすときだけ。満たさなければ、読んで書く間に消えたものを作り直すことがある。
 func (m *Manager) replace(ctx context.Context, s *Session) error {
 	rec, err := m.record(s)
 	if err != nil {
@@ -355,7 +356,8 @@ func (m *Manager) Session(r *http.Request) (*Session, error) {
 	return s, nil
 }
 
-// Update はセッションの Data を書き換えて保存する（会社の切り替えなど）。その間にログアウトしていれば ErrNoSession。
+// Update はセッションの Data を書き換えて保存する（会社の切り替えなど）。その間にログアウトしていれば ErrNoSession
+// （Store が Replacer を満たさないと、書く直前のログアウトを見逃して作り直すことがある）。
 func (m *Manager) Update(ctx context.Context, s *Session) error {
 	if s.key == "" {
 		return errors.New("bff: session was not loaded by this Manager")

@@ -95,7 +95,7 @@ type Options struct {
 	// それも置けなければ数えずに Dropped に足す（User-Agent を変え続けられてもメモリが増えない）。
 	MaxKeys int
 	// MaxKeysPerActor は 1 つの枠で 1 人の主体に数える組み合わせの上限。既定は 2,000（MaxKeys より大きければ MaxKeys）。超えた分は
-	// その主体の Other にまとめる（1 人が User-Agent を変え続けて MaxKeys を埋め、ほかの主体を数えられなくすることを防ぐ）。
+	// その主体の Other に Org ごとにまとめ、それも上限の 1 割まで増えたら OrgID も Other にする（1 人が User-Agent を変え続けて MaxKeys を埋め、ほかの主体を数えられなくすることを防ぐ）。
 	MaxKeysPerActor int
 	// Networks は ASN を引く表。無ければ範囲の HMAC になる。
 	Networks NetworkResolver
@@ -200,6 +200,10 @@ func (c *Counter) Add(ctx context.Context, call Call) {
 	if v == nil {
 		if len(c.m) >= c.opt.MaxKeys || c.actors[s.Actor] >= c.opt.MaxKeysPerActor {
 			k = key{actor: s.Actor, org: s.OrgID, client: Other, op: Other, ua: Other, netID: Other}
+			if c.m[k] == nil && c.actors[s.Actor] >= c.opt.MaxKeysPerActor+c.opt.MaxKeysPerActor/10 {
+				// Org を変え続けると Org ごとのまとめも増え続けるので、Org もまとめる
+				k.org = Other
+			}
 			if v = c.m[k]; v == nil && len(c.m) >= c.opt.MaxKeys+c.opt.MaxKeys/10 {
 				c.dropped++
 				return
