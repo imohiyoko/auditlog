@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -423,5 +424,60 @@ func TestLoadOrCreateKey(t *testing.T) {
 	}
 	if ents, _ := os.ReadDir(filepath.Dir(path)); len(ents) != 1 {
 		t.Fatalf("temporary files left: %d", len(ents))
+	}
+}
+
+// 1 人が組み合わせを増やし続けても、ほかの主体を数えられる。
+func TestCounterBoundsPerActor(t *testing.T) {
+	var m Memory
+	c, _ := counter(t, &m, Options{MaxKeys: 100, MaxKeysPerActor: 5})
+	ctx := audit.WithSubject(context.Background(), alice)
+	bob := audit.Subject{Actor: audit.Actor{Type: audit.ActorUser, ID: "usr_2"}}
+	for range 2 { // 次の枠では数え直す
+		for i := range 500 {
+			c.Add(ctx, Call{Operation: "op", UserAgent: "Tool" + strings.Repeat("x", i%150) + "/1"})
+		}
+		c.Add(ctx, Call{Subject: bob, Operation: "op", UserAgent: "curl/8"})
+		m = Memory{}
+		c.Flush(ctx)
+		n, other, seen := 0, uint64(0), false
+		for _, r := range m.Rollups() {
+			switch {
+			case r.Actor == bob.Actor:
+				seen = r.Operation == "op" && r.Calls() == 1
+			case r.UAClass == Other:
+				other = r.Calls()
+			default:
+				n++
+			}
+		}
+		if n != 5 || other == 0 || !seen || c.Dropped() != 0 {
+			t.Fatalf("keys=%d other=%d bob=%v dropped=%d", n, other, seen, c.Dropped())
+		}
+	}
+}
+
+// Org を変え続けても、Org ごとのまとめで全体の枠を埋められない。
+func TestCounterBoundsPerActorAcrossOrgs(t *testing.T) {
+	var m Memory
+	c, _ := counter(t, &m, Options{MaxKeys: 100, MaxKeysPerActor: 20})
+	ctx := context.Background()
+	for i := range 200 {
+		c.Add(ctx, Call{Subject: audit.Subject{Actor: alice.Actor, OrgID: "org_" + strconv.Itoa(i)}, Operation: "op", UserAgent: "curl/8"})
+	}
+	bob := audit.Actor{Type: audit.ActorUser, ID: "usr_2"}
+	c.Add(ctx, Call{Subject: audit.Subject{Actor: bob, OrgID: "org_1"}, Operation: "op", UserAgent: "curl/8"})
+	c.Flush(ctx)
+	n, total, seen := 0, uint64(0), false
+	for _, r := range m.Rollups() {
+		if r.Actor == bob {
+			seen = r.Operation == "op"
+			continue
+		}
+		n++
+		total += r.Calls()
+	}
+	if n != 23 || total != 200 || !seen || c.Dropped() != 0 { // 20 + Org ごとのまとめ 2 + 全部のまとめ 1
+		t.Fatalf("keys=%d total=%d bob=%v dropped=%d", n, total, seen, c.Dropped())
 	}
 }

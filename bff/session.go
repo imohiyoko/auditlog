@@ -52,7 +52,8 @@ type Session struct {
 	SID     string    `json:"sid,omitempty"`
 	Created time.Time `json:"created"`
 	Expires time.Time `json:"expires"`
-	// AuthTime は最後に認証した時刻（ID トークンの auth_time）。
+	// AuthTime は最後に認証した時刻（ID トークンの auth_time）。プロバイダーが auth_time を出さなければゼロ
+	// （いつ認証したか分からない。直近の認証を求める判定は通さないこと）。
 	AuthTime time.Time `json:"auth_time"`
 	// Claims はログインのときの ID トークンの中身（email など）。
 	Claims json.RawMessage `json:"claims"`
@@ -210,9 +211,6 @@ func (m *Manager) Callback(w http.ResponseWriter, r *http.Request) {
 	now := m.cfg.Client.now()
 	s := &Session{Subject: id.Subject, SID: id.SID, Created: now, Expires: now.Add(m.cfg.Lifetime), AuthTime: id.AuthTime,
 		Claims: id.Claims, Tokens: *tok, DPoPKey: ar.DPoPKey}
-	if s.AuthTime.IsZero() {
-		s.AuthTime = now
-	}
 	if m.cfg.OnLogin != nil {
 		if err := m.cfg.OnLogin(r.Context(), s); err != nil {
 			_ = m.cfg.Client.Revoke(r.Context(), tok.RefreshToken, "refresh_token")
@@ -246,12 +244,39 @@ func keyOf(cookie string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (m *Manager) save(ctx context.Context, s *Session) error {
+func (m *Manager) record(s *Session) (Record, error) {
 	b, err := json.Marshal(s)
+	if err != nil {
+		return Record{}, err
+	}
+	return Record{Key: s.key, Subject: s.Subject, SID: s.SID, Expires: s.Expires, Data: m.seal.seal(b, []byte("session:"+s.key))}, nil
+}
+
+// save は新しいセッションを置く。
+func (m *Manager) save(ctx context.Context, s *Session) error {
+	rec, err := m.record(s)
 	if err != nil {
 		return err
 	}
-	return m.cfg.Store.Put(ctx, Record{Key: s.key, Subject: s.Subject, SID: s.SID, Expires: s.Expires, Data: m.seal.seal(b, []byte("session:"+s.key))})
+	return m.cfg.Store.Put(ctx, rec)
+}
+
+// replace は、まだあるセッションだけを置き換える。読んだ後にログアウトで消えていれば ErrNoSession（消えたものを作り直さない）。
+// 必ず見つけられるのは Store が Replacer を満たすときだけ。満たさなければ、読んで書く間に消えたものを作り直すことがある。
+func (m *Manager) replace(ctx context.Context, s *Session) error {
+	rec, err := m.record(s)
+	if err != nil {
+		return err
+	}
+	if r, ok := m.cfg.Store.(Replacer); ok {
+		err = r.Replace(ctx, rec)
+	} else if _, err = m.cfg.Store.Get(ctx, s.key); err == nil {
+		err = m.cfg.Store.Put(ctx, rec)
+	}
+	if errors.Is(err, ErrNotFound) {
+		return ErrNoSession
+	}
+	return err
 }
 
 func (m *Manager) load(ctx context.Context, r *http.Request) (*Session, error) {
@@ -321,18 +346,23 @@ func (m *Manager) Session(r *http.Request) (*Session, error) {
 		return nil, err
 	}
 	s.Tokens = *t
-	if err := m.save(ctx, s); err != nil {
+	if err := m.replace(ctx, s); err != nil {
+		if errors.Is(err, ErrNoSession) && t.RefreshToken != "" {
+			// 取り直している間にログアウトした。取り直したトークンも残さない
+			_ = m.cfg.Client.Revoke(ctx, t.RefreshToken, "refresh_token")
+		}
 		return nil, err
 	}
 	return s, nil
 }
 
-// Update はセッションの Data を書き換えて保存する（会社の切り替えなど）。
+// Update はセッションの Data を書き換えて保存する（会社の切り替えなど）。その間にログアウトしていれば ErrNoSession
+// （Store が Replacer を満たさないと、書く直前のログアウトを見逃して作り直すことがある）。
 func (m *Manager) Update(ctx context.Context, s *Session) error {
 	if s.key == "" {
 		return errors.New("bff: session was not loaded by this Manager")
 	}
-	return m.save(ctx, s)
+	return m.replace(ctx, s)
 }
 
 // Authorize は、外への要求 out に、r のセッションのアクセストークン（と DPoP の証明）を付ける。

@@ -94,6 +94,9 @@ type Options struct {
 	// MaxKeys は 1 つの枠で数える組み合わせの上限。既定 100,000。超えた呼び出しは主体ごとに Other にまとめ、
 	// それも置けなければ数えずに Dropped に足す（User-Agent を変え続けられてもメモリが増えない）。
 	MaxKeys int
+	// MaxKeysPerActor は 1 つの枠で 1 人の主体に数える組み合わせの上限。既定は 2,000（MaxKeys より大きければ MaxKeys）。超えた分は
+	// その主体の Other に Org ごとにまとめ、それも上限の 1 割まで増えたら OrgID も Other にする（1 人が User-Agent を変え続けて MaxKeys を埋め、ほかの主体を数えられなくすることを防ぐ）。
+	MaxKeysPerActor int
 	// Networks は ASN を引く表。無ければ範囲の HMAC になる。
 	Networks NetworkResolver
 	// PrefixKey は範囲の HMAC の鍵。無ければ起動ごとに作る（再起動で値が変わり、検知の「いつもの値」と合わなくなる）。
@@ -119,7 +122,8 @@ type Counter struct {
 	mu      sync.Mutex
 	start   time.Time
 	m       map[key]*count
-	closed  []window // 閉じたがまだ Flush していない枠
+	actors  map[audit.Actor]int // 今の枠の、主体ごとの組み合わせの数
+	closed  []window            // 閉じたがまだ Flush していない枠
 	dropped uint64
 }
 
@@ -137,10 +141,12 @@ func (c *Counter) rotate(now time.Time) {
 	}
 	if len(c.m) > 0 {
 		c.closed = append(c.closed, window{start: c.start, end: end, m: c.m})
-		c.m = map[key]*count{}
+		c.m, c.actors = map[key]*count{}, map[audit.Actor]int{}
 	}
 	c.start = now.Truncate(c.opt.Window)
 }
+
+const defaultMaxKeysPerActor = 2000
 
 var serviceRE = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
 
@@ -158,6 +164,10 @@ func New(service string, sink Sink, opt Options) (*Counter, error) {
 	if opt.MaxKeys <= 0 {
 		opt.MaxKeys = 100_000
 	}
+	if opt.MaxKeysPerActor <= 0 {
+		opt.MaxKeysPerActor = defaultMaxKeysPerActor
+	}
+	opt.MaxKeysPerActor = min(opt.MaxKeysPerActor, opt.MaxKeys)
 	if opt.Now == nil {
 		opt.Now = time.Now
 	}
@@ -165,7 +175,7 @@ func New(service string, sink Sink, opt Options) (*Counter, error) {
 		opt.PrefixKey = make([]byte, 32)
 		rand.Read(opt.PrefixKey)
 	}
-	return &Counter{service: service, sink: sink, opt: opt, start: opt.Now().UTC().Truncate(opt.Window), m: map[key]*count{}}, nil
+	return &Counter{service: service, sink: sink, opt: opt, start: opt.Now().UTC().Truncate(opt.Window), m: map[key]*count{}, actors: map[audit.Actor]int{}}, nil
 }
 
 // Add は 1 回の呼び出しを数える。
@@ -188,8 +198,12 @@ func (c *Counter) Add(ctx context.Context, call Call) {
 	c.rotate(c.opt.Now().UTC())
 	v := c.m[k]
 	if v == nil {
-		if len(c.m) >= c.opt.MaxKeys {
+		if len(c.m) >= c.opt.MaxKeys || c.actors[s.Actor] >= c.opt.MaxKeysPerActor {
 			k = key{actor: s.Actor, org: s.OrgID, client: Other, op: Other, ua: Other, netID: Other}
+			if c.m[k] == nil && c.actors[s.Actor] >= c.opt.MaxKeysPerActor+c.opt.MaxKeysPerActor/10 {
+				// Org を変え続けると Org ごとのまとめも増え続けるので、Org もまとめる
+				k.org = Other
+			}
 			if v = c.m[k]; v == nil && len(c.m) >= c.opt.MaxKeys+c.opt.MaxKeys/10 {
 				c.dropped++
 				return
@@ -198,6 +212,7 @@ func (c *Counter) Add(ctx context.Context, call Call) {
 		if v == nil {
 			v = &count{}
 			c.m[k] = v
+			c.actors[s.Actor]++
 		}
 	}
 	if call.Failure {
@@ -228,7 +243,7 @@ func (c *Counter) Flush(ctx context.Context) error {
 	c.rotate(now)
 	if len(c.m) > 0 {
 		c.closed = append(c.closed, window{start: c.start, end: now, m: c.m})
-		c.m = map[key]*count{}
+		c.m, c.actors = map[key]*count{}, map[audit.Actor]int{}
 		c.start = now
 	}
 	ws := c.closed

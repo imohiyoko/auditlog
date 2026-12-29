@@ -394,3 +394,54 @@ func TestMemoryStore(t *testing.T) {
 		t.Error("空の条件で消した")
 	}
 }
+
+// plainStore は Replacer を実装していない Store。
+type plainStore struct{ Store }
+
+// 取り直しや Update の間にログアウトしたセッションを、作り直さない。
+func TestLogoutDuringRefresh(t *testing.T) {
+	for name, plain := range map[string]bool{"Replacer": false, "Get と Put": true} {
+		t.Run(name, func(t *testing.T) {
+			o := newOP(t)
+			m, b, clock := newManager(t, o, func(c *Config) {
+				if plain {
+					c.Store = plainStore{c.Store}
+				}
+			})
+			login(t, o, b, "/")
+			s, err := m.load(ctx(), reqWith(b))
+			if err != nil {
+				t.Fatal(err)
+			}
+			o.mu.Lock()
+			o.refreshOut = map[string]any{"refresh_token": "rt2"}
+			o.onRefresh = func() { _ = m.cfg.Store.DeleteBy(ctx(), "usr_1", "ses_1") }
+			o.mu.Unlock()
+			clock.Store(int64(290 * time.Second))
+			if _, err := m.Session(reqWith(b)); !errors.Is(err, ErrNoSession) {
+				t.Errorf("session: %v", err)
+			}
+			if err := m.Update(ctx(), s); !errors.Is(err, ErrNoSession) {
+				t.Errorf("update: %v", err)
+			}
+			if _, err := m.cfg.Store.Get(ctx(), s.key); !errors.Is(err, ErrNotFound) {
+				t.Error("消えたセッションが戻った")
+			}
+			if !slices.Contains(o.revoked, "rt2") {
+				t.Errorf("取り直したトークンが残った：%v", o.revoked)
+			}
+		})
+	}
+}
+
+// auth_time の無いログインを、今認証したことにしない。
+func TestMissingAuthTime(t *testing.T) {
+	o := newOP(t)
+	o.idClaims = func(url.Values) map[string]any { return map[string]any{"auth_time": nil} }
+	m, b, _ := newManager(t, o, nil)
+	login(t, o, b, "/")
+	s, err := m.Session(reqWith(b))
+	if err != nil || !s.AuthTime.IsZero() {
+		t.Fatalf("%v %v", s, err)
+	}
+}

@@ -2,10 +2,13 @@ package extapi
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -174,11 +177,43 @@ func (c *Client) do(ctx context.Context, req *http.Request) (*http.Response, err
 	}
 }
 
+// callError は OnCall に渡すエラー。元のエラーの文には、クエリの付いた URL が入りうる（url.Error、読めない Location など）ので、
+// URL を含まないと分かっている種類の文だけを出し、ほかは種類の名前だけにする。errors.Is・errors.As は元のエラーで効く。
+type callError struct{ err error }
+
+func (e callError) Unwrap() error { return e.err }
+
+func (e callError) Error() string {
+	for _, known := range []error{context.Canceled, context.DeadlineExceeded, io.ErrUnexpectedEOF, io.EOF} {
+		if errors.Is(e.err, known) {
+			return known.Error()
+		}
+	}
+	if x, ok := errors.AsType[*net.OpError](e.err); ok {
+		return x.Error()
+	}
+	if x, ok := errors.AsType[*tls.CertificateVerificationError](e.err); ok {
+		return x.Error()
+	}
+	cause := e.err
+	for {
+		ue, ok := errors.AsType[*url.Error](cause)
+		if !ok {
+			return fmt.Sprintf("request failed (%T)", cause)
+		}
+		cause = ue.Err
+	}
+}
+
 func (c *Client) send(r *http.Request) (*http.Response, error) {
 	start := time.Now()
 	resp, err := c.http.Do(r)
 	if c.cfg.OnCall != nil {
-		v := Call{Service: c.cfg.Service.Name, Account: c.cfg.Account, Method: r.Method, Path: r.URL.Path, Duration: time.Since(start), Err: err}
+		var cause error
+		if err != nil {
+			cause = callError{err}
+		}
+		v := Call{Service: c.cfg.Service.Name, Account: c.cfg.Account, Method: r.Method, Path: r.URL.Path, Duration: time.Since(start), Err: cause}
 		if resp != nil {
 			v.Status = resp.StatusCode
 		}
