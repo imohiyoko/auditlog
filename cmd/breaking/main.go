@@ -28,6 +28,15 @@ const (
 	oasdiff = "github.com/oasdiff/oasdiff@v1.46.0"
 )
 
+// severity は、oasdiff の既定のうち VERSIONING.md の決まりと違うもの。応答の項目を消すことは壊れる変更、
+// 応答の項目を足すことと、応答の形を閉じなくすることは足すだけの変更とする。
+const severity = `response-optional-property-removed err
+response-optional-property-added info
+response-required-property-added info
+response-body-additional-properties-widened info
+response-property-additional-properties-widened info
+`
+
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
 		if !errors.Is(err, flag.ErrHelp) {
@@ -110,6 +119,10 @@ func diffOpenAPI(tmp, old string, patterns []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	levels := filepath.Join(tmp, "severity.txt")
+	if err := os.WriteFile(levels, []byte(severity), 0o600); err != nil {
+		return nil, err
+	}
 	var breaks []string
 	matched := false
 	for _, p := range patterns {
@@ -132,13 +145,14 @@ func diffOpenAPI(tmp, old string, patterns []string) ([]string, error) {
 				breaks = append(breaks, rel+": ファイルが無くなった")
 				continue
 			}
-			// 確実に壊れるもの（ERR）だけを数える。--fail-on を付けないので、終了コードは比べられたかどうかだけを表す。
-			res, err := command("", bin, "breaking", "--format", "singleline", "--color", "never", f, rel)
+			// --fail-on を付けないので、終了コードは比べられたかどうかだけを表す。
+			res, err := command("", bin, "breaking", "--severity-levels", levels, "--format", "singleline", "--color", "never", f, rel)
 			if err != nil {
 				return nil, err
 			}
 			for line := range strings.Lines(res) {
-				if line = strings.TrimSpace(line); strings.HasPrefix(line, "error") {
+				line = strings.TrimSpace(line)
+				if strings.HasPrefix(line, "error") || strings.HasPrefix(line, "warning") {
 					breaks = append(breaks, rel+": "+strings.ReplaceAll(line, old+string(filepath.Separator), ""))
 				}
 			}

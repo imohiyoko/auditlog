@@ -37,7 +37,11 @@ func TestRun(t *testing.T) {
 	if os.Getenv("BREAKING_E2E") == "" {
 		t.Skip("BREAKING_E2E が無い")
 	}
-	const spec = `{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":{"/a":{"get":{"responses":{"200":{"description":"ok"}}}},"/b":{"get":{"responses":{"200":{"description":"ok"}}}}}}`
+	const (
+		closed   = `"get":{"responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"properties":{"x":{"type":"string"}}}}}}}}`
+		withProp = `"get":{"responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"properties":{"x":{"type":"string"},"y":{"type":"string"}}}}}}}}`
+	)
+	const spec = `{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":{"/a":{` + closed + `},"/b":{"get":{"responses":{"200":{"description":"ok"}}}}}}`
 	base := map[string]string{
 		"go.mod":        "module example.com/m\n\ngo 1.26\n",
 		"a/a.go":        "package a\n\nfunc A() {}\n",
@@ -57,6 +61,8 @@ func TestRun(t *testing.T) {
 			"b/b.go":     "package b\n",
 			"api/a.json": strings.Replace(spec, `"/b"`, `"/c":{"get":{"responses":{"200":{"description":"ok"}}}},"/b"`, 1),
 		}, nil, true},
+		"閉じた応答に項目を足す":   {map[string]string{"api/a.json": strings.Replace(spec, closed, withProp, 1)}, nil, true},
+		"応答の項目を消す":      {map[string]string{"api/a.json": strings.Replace(spec, `"properties":{"x":{"type":"string"}}`, `"properties":{}`, 1)}, []string{"/a"}, false},
 		"internal を変える": {map[string]string{"internal/i.go": "package internal\n"}, nil, true},
 		"Go の関数を消す":     {map[string]string{"a/a.go": "package a\n"}, []string{"example.com/m/a: A: removed"}, false},
 		"Go のパッケージを消す":  {map[string]string{"a/a.go": ""}, []string{"example.com/m/a: "}, false},
