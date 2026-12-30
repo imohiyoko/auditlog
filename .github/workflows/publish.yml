@@ -1,0 +1,55 @@
+name: publish
+
+# 変更の記録（CHANGELOG.md）の一番上の版がまだ出ていなければ、いまのコミットにタグを付けて Release を出す。もう出ていれば何もしない。
+# 各リポジトリの CI の最後（main で、ほかのジョブがすべて通った後）から呼ぶ。リポジトリの公開・非公開は変えない。
+#
+#   publish:
+#     needs: [test]
+#     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+#     permissions:
+#       contents: write
+#       actions: write # dispatch を使うときだけ
+#     uses: imohiyoko/imohiyoko-go/.github/workflows/publish.yml@<コミット>
+#     with:
+#       dispatch: release.yml
+on:
+  workflow_call:
+    inputs:
+      dispatch:
+        description: 版を出した後に、そのタグで動かすワークフロー。GITHUB_TOKEN で付けたタグでは、push のワークフローが動かないため
+        type: string
+        default: ""
+
+# 権限は呼ぶ側のジョブが渡す
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: publish the newest version in CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISPATCH: ${{ inputs.dispatch }}
+        run: |
+          set -euo pipefail
+          version=$(sed -nE 's/^## (v[0-9]+\.[0-9]+\.[0-9]+)（.*$/\1/p' CHANGELOG.md | sed -n 1p)
+          if [ -z "$version" ]; then echo "まだ版が無い"; exit 0; fi
+          if err=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$version" 2>&1 >/dev/null); then
+            echo "$version はもう出ている"; exit 0
+          elif [[ $err != *"HTTP 404"* ]]; then
+            echo "$err" >&2; exit 1
+          fi
+          # この版の部分だけを載せる。相対リンクは Release の画面では切れるので、この版のファイルへのリンクにする
+          awk -v v="$version（" '/^## /{p = index($2, v) == 1; next} p' CHANGELOG.md |
+            sed -E "s#\]\(([^):]+)\)#](https://github.com/$GITHUB_REPOSITORY/blob/$version/\1)#g" >"$RUNNER_TEMP/notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"
+          gh release create "$version" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$version" --notes-file "$RUNNER_TEMP/notes.md"
+          if [ -n "$DISPATCH" ]; then
+            gh workflow run "$DISPATCH" -R "$GITHUB_REPOSITORY" --ref "$version"
+          fi
