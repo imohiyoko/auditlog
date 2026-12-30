@@ -4,6 +4,9 @@
 
 ## 未公開
 
+- `introspect`：トークンの認証の強さ `Token.AAL` と、操作ごとの下限を確かめる `MeetsAAL`、足りないときの `WWW-Authenticate` を作る `StepUpChallenge`・`ACRForAAL`
+- `bff`：ログインのクエリの `acr_values` を、認可要求に渡す（`Config.AuthOptions` を設定していないとき）
+
 ## v0.1.0（2026-12-30）
 
 最初の版。

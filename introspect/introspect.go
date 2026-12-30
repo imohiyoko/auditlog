@@ -10,7 +10,8 @@
 //   - Audience を設定していれば、aud にそれが含まれる
 //   - 送信者制約（cnf）の付いたトークンは、呼び出し側が確かめた鍵や証明書（Proof）と合うときだけ受ける
 //
-// スコープや Org での判定は持たない。呼び出し側が Token を見て決める。
+// スコープや Org での判定は持たない。呼び出し側が Token を見て決める。認証の強さは MeetsAAL で比べ、足りなければ
+// 401 と StepUpChallenge を返すと、画面は強いログインに進める（RFC 9470）。
 //
 //	c := &introspect.Client{Endpoint: "https://iam.example.com/oauth2/introspect", ClientID: "…", ClientSecret: "…",
 //	    Audience: "https://api.example.com"}
@@ -28,6 +29,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -104,7 +106,8 @@ type Token struct {
 	SID           string          // ログインの系列（監査ログの sid）
 	AuthTime      time.Time       // 認証した時刻
 	AMR           []string        // 認証の方式
-	ACR           string          // 認証の強さ
+	ACR           string          // 認証の強さ（連携先が求めた値のことがあり、大小では比べられない）
+	AAL           int             // 認証の強さ（NIST SP 800-63B の AAL。1〜3）。届かないか、答えに無ければ 0。MeetsAAL で比べる
 	Act           json.RawMessage // Token Exchange の行為者（RFC 8693）。無ければ nil
 	Confirmation  *Confirmation   // 送信者制約。無ければ nil
 
@@ -116,6 +119,22 @@ type Token struct {
 
 // HasScope は、トークンのスコープに s があるかを返す。
 func (t Token) HasScope(s string) bool { return slices.Contains(t.Scopes, s) }
+
+// MeetsAAL は、認証の強さが AAL n 以上かを返す。n が 0 以下なら何も求めない。
+// サービスアカウントはログインしないので、強さを問わず true（PrincipalType で分かるときだけ）。
+// 強さが答えに無いトークン（iam のフィーチャー acr がオフ、Personal Access Token、ほかの認可サーバー）は、足りないとして扱う。
+func (t Token) MeetsAAL(n int) bool {
+	return n <= 0 || t.PrincipalType == "service_account" || t.AAL >= n
+}
+
+// ACRForAAL は、AAL n を求める acr の値（iam の urn:iam:aal<n>）。認可要求の acr_values に渡す。
+func ACRForAAL(n int) string { return "urn:iam:aal" + strconv.Itoa(n) }
+
+// StepUpChallenge は、認証の強さが足りないときに 401 と一緒に返す WWW-Authenticate の値（RFC 9470 3）。
+func StepUpChallenge(n int) string {
+	return `Bearer error="insufficient_user_authentication", error_description="a stronger authentication is required", acr_values="` +
+		ACRForAAL(n) + `"`
+}
 
 // Principal は主体の ID。Subject（人かサービスアカウント）が無ければ、クライアント自身（client_credentials）の ID。
 func (t Token) Principal() string {
@@ -300,6 +319,7 @@ type response struct {
 	AuthTime      *float64        `json:"auth_time"`
 	AMR           []string        `json:"amr"`
 	ACR           string          `json:"acr"`
+	AAL           int             `json:"aal"`
 	Act           json.RawMessage `json:"act"`
 	Cnf           *Confirmation   `json:"cnf"`
 }
@@ -327,7 +347,7 @@ func parse(raw []byte) (Token, error) {
 	t := Token{
 		Subject: r.Sub, ClientID: r.ClientID, Issuer: r.Iss, Audience: aud, Scopes: strings.Fields(r.Scope),
 		TokenType: r.TokenType, Expiry: unix(r.Exp), IssuedAt: unix(r.Iat),
-		PrincipalType: r.PrincipalType, OrgID: r.OrgID, SID: r.SID, AuthTime: unix(r.AuthTime), AMR: r.AMR, ACR: r.ACR,
+		PrincipalType: r.PrincipalType, OrgID: r.OrgID, SID: r.SID, AuthTime: unix(r.AuthTime), AMR: r.AMR, ACR: r.ACR, AAL: r.AAL,
 		Confirmation: r.Cnf, Raw: json.RawMessage(raw),
 	}
 	if len(r.Act) > 0 && string(r.Act) != "null" {
