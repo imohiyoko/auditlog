@@ -12,6 +12,9 @@ name: publish
 #     uses: imohiyoko/imohiyoko-go/.github/workflows/publish.yml@<コミット>
 #     with:
 #       dispatch: release.yml
+#
+# Release に付けるファイルがあるリポジトリは tag_only: true にし、dispatch のワークフローで、ファイルごと Release を出す。
+# 出した Release は変えられない設定（immutable releases）なので、後からファイルを足せない。
 on:
   workflow_call:
     inputs:
@@ -19,6 +22,10 @@ on:
         description: 版を出した後に、そのタグで動かすワークフロー。GITHUB_TOKEN で付けたタグでは、push のワークフローが動かないため
         type: string
         default: ""
+      tag_only:
+        description: タグだけを付ける。Release は dispatch のワークフローが出す
+        type: boolean
+        default: false
 
 # 権限は呼ぶ側のジョブが渡す
 jobs:
@@ -36,6 +43,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DISPATCH: ${{ inputs.dispatch }}
+          TAG_ONLY: ${{ inputs.tag_only }}
         run: |
           set -euo pipefail
           version=$(sed -nE 's/^## (v[0-9]+\.[0-9]+\.[0-9]+)（.*$/\1/p' CHANGELOG.md | sed -n 1p)
@@ -45,11 +53,16 @@ jobs:
           elif [[ $err != *"HTTP 404"* ]]; then
             echo "$err" >&2; exit 1
           fi
-          # この版の部分だけを載せる。相対リンクは Release の画面では切れるので、この版のファイルへのリンクにする
-          awk -v v="$version（" '/^## /{p = index($2, v) == 1; next} p' CHANGELOG.md |
-            sed -E "s#\]\(([^):]+)\)#](https://github.com/$GITHUB_REPOSITORY/blob/$version/\1)#g" >"$RUNNER_TEMP/notes.md"
-          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"
-          gh release create "$version" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$version" --notes-file "$RUNNER_TEMP/notes.md"
+          if [ "$TAG_ONLY" = true ]; then
+            [ -n "$DISPATCH" ] || { echo "tag_only には dispatch が要る" >&2; exit 1; }
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$version" -f sha="$GITHUB_SHA" --silent
+          else
+            # この版の部分だけを載せる。相対リンクは Release の画面では切れるので、この版のファイルへのリンクにする
+            awk -v v="$version（" '/^## /{p = index($2, v) == 1; next} p' CHANGELOG.md |
+              sed -E "s#\]\(([^):]+)\)#](https://github.com/$GITHUB_REPOSITORY/blob/$version/\1)#g" >"$RUNNER_TEMP/notes.md"
+            grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"
+            gh release create "$version" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$version" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
           if [ -n "$DISPATCH" ]; then
             gh workflow run "$DISPATCH" -R "$GITHUB_REPOSITORY" --ref "$version"
           fi
