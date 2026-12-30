@@ -182,6 +182,7 @@ case err != nil:                              // 503（認可サーバーにつ�
 ```
 
 - 確かめるのは、`active`・`exp`・`nbf`・`iss`・`aud`、それに送信者制約（`cnf`）。DPoP や mTLS に結び付いたトークンは、要求から確かめた鍵（`Proof`）と合うときだけ受ける。知らない種類の `cnf` が付いたトークンは、確かめられないので受けない
+- 認証の強さは `tok.MeetsAAL(2)` で比べる（NIST SP 800-63B の AAL。iam が `aal` で返す）。足りなければ、401 を返し、`WWW-Authenticate` に `introspect.StepUpChallenge(2)` を入れる（RFC 9470）。強さが分からないトークン（`aal` の無い答え）は足りないものとして扱い、ログインしないサービスアカウントには求めない。`ACR` は連携先が求めた値のことがあり、大小では比べられない
 - `Audience` は必ず設定する。空にすると、ほかの API に向けたトークンも受けてしまう
 - `CacheTTL` を設定すると答えを覚える（トークンの `exp` まで）。覚えた分だけ失効の反映が遅れるので、既定は覚えない
 - テスト例は [`spec/introspect`](spec/introspect)
@@ -237,7 +238,7 @@ resp, err := m.Do(r, out, nil)       // out にトークン（と DPoP の証明
 - アクセストークンは期限の 30 秒前に、セッションごとに 1 つずつ取り直す。リフレッシュトークンが失効していたらセッションも終える
 - 書き込み（GET・HEAD・OPTIONS 以外）とログアウトは、別のオリジンからなら断る（`http.CrossOriginProtection`。`Sec-Fetch-Site` と `Origin` を見る）
 - ログアウトはリフレッシュトークンを失効させ（RFC 7009）、セッションを消す。Back-Channel Logout は同じ `sid`（無ければ `sub`）のセッションをすべて消す
-- 画面の側は、401 の `login_required` を受けたら `/auth/login?return_to=…` へ移すだけ。API が直近の認証を求めたら（RFC 9470 の `insufficient_user_authentication`）、`max_age` を付けて移す
+- 画面の側は、401 の `login_required` を受けたら `/auth/login?return_to=…` へ移すだけ。API が直近の認証を求めたら（RFC 9470 の `insufficient_user_authentication`）、`max_age` を、強い認証を求めたら `acr_values` を付けて移す（例：`/auth/login?acr_values=urn:iam:aal2&return_to=…`）
 - iam の Org を選ばせるなど、ログインの要求に足すものは `Config.AuthOptions`、ログインのときの確かめや値の追加は `Config.OnLogin`
 - ログインやセッションの判定は、このサーバーで終える。画面（imohiyoko-ui）は API を呼ぶだけ
 

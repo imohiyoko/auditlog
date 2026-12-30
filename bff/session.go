@@ -149,7 +149,22 @@ func (m *Manager) authOptions(r *http.Request) AuthOptions {
 			o.MaxAge, o.Prompt = 1, "login"
 		}
 	}
+	o.ACRValues = acrValues(r.URL.Query().Get("acr_values"))
 	return o
+}
+
+// acrValues は、クエリの acr_values（空白で区切った値）を読む。長すぎるものや、RFC 6749 のスコープの値に使えない文字があるものは捨てる。
+func acrValues(s string) []string {
+	if len(s) > 256 {
+		return nil
+	}
+	vs := strings.Fields(s)
+	for _, v := range vs {
+		if strings.ContainsFunc(v, func(c rune) bool { return c < 0x21 || c > 0x7e || c == '"' || c == '\\' }) {
+			return nil
+		}
+	}
+	return vs
 }
 
 // Login はログインを始める（GET）。クエリの return_to は、ログインの後に戻る同じオリジンのパス。

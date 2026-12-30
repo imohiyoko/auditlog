@@ -203,3 +203,34 @@ func TestDiscovery(t *testing.T) {
 		t.Error("issuer が違うのに使った")
 	}
 }
+
+// 強さが分からないトークンは足りないとして扱い、ログインしないサービスアカウントには求めない。
+func TestMeetsAAL(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		n    int
+		want bool
+	}{
+		{`{"active":true,"sub":"u","principal_type":"user","aal":2,"acr":"phr"}`, 2, true},
+		{`{"active":true,"sub":"u","principal_type":"user","aal":2}`, 3, false},
+		{`{"active":true,"sub":"u","principal_type":"user","aal":1}`, 2, false},
+		{`{"active":true,"sub":"u","principal_type":"user"}`, 1, false},
+		{`{"active":true,"sub":"u","principal_type":"user"}`, 0, true},
+		{`{"active":true,"sub":"sva_1"}`, 2, false},
+		{`{"active":true,"sub":"sva_1","principal_type":"service_account"}`, 2, true},
+	} {
+		var calls atomic.Int32
+		s := server(t, func() []byte { return []byte(tc.body) }, &calls)
+		c := &Client{Endpoint: s.URL, ClientID: "rs:1", ClientSecret: "s&cret", HTTP: s.Client()}
+		tok, err := c.Check(context.Background(), "tok", Proof{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := tok.MeetsAAL(tc.n); got != tc.want {
+			t.Errorf("%s：MeetsAAL(%d) = %t", tc.body, tc.n, got)
+		}
+	}
+	if got := StepUpChallenge(2); got != `Bearer error="insufficient_user_authentication", error_description="a stronger authentication is required", acr_values="urn:iam:aal2"` {
+		t.Error(got)
+	}
+}
