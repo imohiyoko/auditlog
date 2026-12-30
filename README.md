@@ -20,6 +20,7 @@ go get github.com/imohiyoko/imohiyoko-go
 | [`ssf`](ssf) | OpenID Shared Signals Framework の部品。SET の署名、push での送り（送り直し付き）と受け、CAEP の risk-level-change、IAM のストリームへの対象の追加。`usage/baseline` の変化を IAM に知らせ、本人の答えを検知に戻すのに使う |
 
 - 言語によらない決まりは [`spec`](spec) に、JSON Schema とテスト例で置く。別の言語で作るときは `imohiyoko-<言語名>` とし、同じテスト例を通す
+- 版の付け方と、何を壊さないかは [VERSIONING.md](VERSIONING.md)。版ごとの変更は [CHANGELOG.md](CHANGELOG.md)。壊れる変更は CI の [`cmd/breaking`](cmd/breaking) が見つける
 - 新しい機能は、2 つ以上のサービスで同じものが要るときに、パッケージを分けて足す。パッケージどうしの依存は少なく保つ
 
 ## audit
