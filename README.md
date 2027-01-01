@@ -21,6 +21,7 @@ go get github.com/imohiyoko/imohiyoko-go
 
 - 言語によらない決まりは [`spec`](spec) に、JSON Schema とテスト例で置く。別の言語で作るときは `imohiyoko-<言語名>` とし、同じテスト例を通す
 - 版の付け方と、何を壊さないかは [VERSIONING.md](VERSIONING.md)。版ごとの変更は [CHANGELOG.md](CHANGELOG.md)。壊れる変更は CI の [`cmd/breaking`](cmd/breaking) が見つける
+- 依存の脆弱性は [`cmd/cve`](cmd/cve) が見つけ、上げるか下げるかを選ぶ
 - 新しい機能は、2 つ以上のサービスで同じものが要るときに、パッケージを分けて足す。パッケージどうしの依存は少なく保つ
 
 ## audit
